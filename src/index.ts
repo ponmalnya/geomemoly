@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { JWTVerifyGetKey } from "jose";
 import { accessAuth } from "./auth";
 import { runCleanup } from "./cleanup";
+import { geocode } from "./routes/geocode";
 import { groups } from "./routes/groups";
 import { me } from "./routes/me";
 import { myInvites } from "./routes/my-invites";
@@ -16,6 +17,7 @@ export function createApp(jwks?: JWTVerifyGetKey) {
 	app.route("/api/me", me);
 	app.route("/api/groups", groups);
 	app.route("/api/invites", myInvites);
+	app.route("/api/geocode", geocode);
 
 	// 画面（/ や /app.js など）は Static Assets（public/）が返すので、ここには来ない（wrangler.jsonc の assets）
 
