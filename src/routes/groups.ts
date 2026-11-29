@@ -3,6 +3,7 @@ import { requireHost, requireMember, requirePermission, requireUser } from "../g
 import { TAG_TEMPLATE } from "../tag-template";
 import type { AppEnv } from "../types";
 import { parseText, readJson } from "../validate";
+import { members } from "./members";
 
 /**
  * /api/groups — グループ
@@ -122,3 +123,6 @@ groups.delete("/:groupId", requireHost, async (c) => {
 	await c.env.DB.prepare("DELETE FROM groups WHERE group_id = ?").bind(c.req.param("groupId")).run();
 	return c.body(null, 204);
 });
+
+// メンバー一覧・脱退・除外・権限編集（requireMember の内側）
+groups.route("/:groupId", members);
