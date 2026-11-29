@@ -1,0 +1,185 @@
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import { type Ref, useEffect, useImperativeHandle, useRef } from "react";
+
+/**
+ * 地図（素の Leaflet を React の ref で包んだもの）。
+ *   - ピンをマーカーで出す。マーカーにはピン名が出る。選択中のピンはアクセント色、それ以外は濃いグレー
+ *   - マーカーを押すと onSelectPin
+ *   - onMapClick があれば、地図を押した場所（緯度経度）を渡す
+ *   - draft があれば、そこに「仮のピン」（点線の枠）を出す（ピンを立てる前の場所）
+ *   - 地図の移動（flyTo・ピン全体に合わせる）は ref から呼ぶ
+ */
+
+export type MapPin = { pin_id: string; title: string; latitude: number; longitude: number };
+export type LatLng = { lat: number; lng: number };
+
+export type MapHandle = {
+	// その場所へ動かす。offsetY を渡すと、その分だけ上にずらした位置に来る（スマホのシートで隠れないように）
+	flyTo: (p: LatLng, opts?: { zoom?: number; offsetY?: number }) => void;
+	// ピンが全部入るように合わせる（0 件なら日本全体）
+	fitPins: (pins: MapPin[]) => void;
+	// 表示の大きさが変わったあとに呼ぶ（Leaflet は見えていない間の大きさを測れない）
+	invalidateSize: () => void;
+};
+
+type Props = {
+	pins: MapPin[];
+	selectedId?: string | null;
+	onSelectPin?: (pinId: string) => void;
+	onMapClick?: (p: LatLng) => void;
+	draft?: (LatLng & { label?: string }) | null;
+	// ドラッグで仮のピンを動かしたとき
+	onDraftMove?: (p: LatLng) => void;
+	className?: string;
+	ref?: Ref<MapHandle>;
+};
+
+export const JAPAN = { center: [36.5, 137.5] as L.LatLngTuple, zoom: 5 };
+
+// マーカーの見た目。名前はユーザーが入れた文字なので textContent で入れる（innerHTML に混ぜない）
+function pinIcon(title: string, selected: boolean): L.DivIcon {
+	const root = document.createElement("div");
+	root.className = selected ? "gm-marker selected" : "gm-marker";
+	const dot = document.createElement("span");
+	dot.className = "gm-marker-dot";
+	const label = document.createElement("span");
+	label.className = "gm-marker-label";
+	label.textContent = title;
+	root.append(dot, label);
+	return L.divIcon({ html: root, className: "gm-marker-wrap", iconSize: [22, 22], iconAnchor: [11, 22] });
+}
+
+function draftIcon(label?: string): L.DivIcon {
+	const root = document.createElement("div");
+	root.className = "gm-marker draft";
+	const dot = document.createElement("span");
+	dot.className = "gm-marker-dot";
+	root.append(dot);
+	if (label) {
+		const l = document.createElement("span");
+		l.className = "gm-marker-label";
+		l.textContent = label;
+		root.append(l);
+	}
+	return L.divIcon({ html: root, className: "gm-marker-wrap", iconSize: [22, 22], iconAnchor: [11, 22] });
+}
+
+export function MapView({ pins, selectedId = null, onSelectPin, onMapClick, draft = null, onDraftMove, className, ref }: Props) {
+	const boxRef = useRef<HTMLDivElement>(null);
+	const mapRef = useRef<L.Map | null>(null);
+	const layerRef = useRef<L.LayerGroup | null>(null);
+	const markersRef = useRef(new Map<string, { marker: L.Marker; title: string }>());
+	const draftRef = useRef<L.Marker | null>(null);
+	// イベントの中から最新の関数を呼ぶため（Leaflet に登録し直さなくていいように）
+	const handlers = useRef({ onSelectPin, onMapClick, onDraftMove });
+	handlers.current = { onSelectPin, onMapClick, onDraftMove };
+
+	// 地図を作る（1 回だけ。StrictMode で 2 回走っても片付けてから作り直す）
+	useEffect(() => {
+		const map = L.map(boxRef.current!, { zoomControl: true }).setView(JAPAN.center, JAPAN.zoom);
+		// OSM 公式タイル。帰属表記（© OpenStreetMap contributors）は右下に常に出す（タイル利用規約）
+		L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+			maxZoom: 19,
+			attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+		}).addTo(map);
+		layerRef.current = L.layerGroup().addTo(map);
+		map.on("click", (e: L.LeafletMouseEvent) => {
+			const { lat, lng } = e.latlng.wrap(); // 横に回したときの 180 度を超えた経度を戻す
+			handlers.current.onMapClick?.({ lat, lng });
+		});
+		mapRef.current = map;
+		// 親の大きさが変わったら測り直す（パネルの開け閉め・画面の回転など）
+		const observer = new ResizeObserver(() => map.invalidateSize());
+		observer.observe(boxRef.current!);
+		return () => {
+			observer.disconnect();
+			map.remove();
+			mapRef.current = null;
+			layerRef.current = null;
+			markersRef.current.clear();
+			draftRef.current = null;
+		};
+	}, []);
+
+	// ピンが変わったらマーカーを作り直す
+	useEffect(() => {
+		const layer = layerRef.current!;
+		layer.clearLayers();
+		markersRef.current.clear();
+		for (const pin of pins) {
+			const selected = pin.pin_id === selectedId;
+			const marker = L.marker([pin.latitude, pin.longitude], {
+				icon: pinIcon(pin.title, selected),
+				title: pin.title,
+				zIndexOffset: selected ? 1000 : 0,
+				keyboard: true,
+			}).on("click", () => handlers.current.onSelectPin?.(pin.pin_id));
+			marker.addTo(layer);
+			markersRef.current.set(pin.pin_id, { marker, title: pin.title });
+		}
+		// selectedId の変化は下の effect で見る（ここで依存に入れると、選ぶたびに全部作り直すことになる）
+	}, [pins]);
+
+	// 選択中のピンだけ見た目を変える
+	const prevSelected = useRef<string | null>(null);
+	useEffect(() => {
+		for (const id of [prevSelected.current, selectedId]) {
+			if (!id) continue;
+			const m = markersRef.current.get(id);
+			if (!m) continue;
+			const on = id === selectedId;
+			m.marker.setIcon(pinIcon(m.title, on));
+			m.marker.setZIndexOffset(on ? 1000 : 0);
+		}
+		prevSelected.current = selectedId;
+	}, [selectedId, pins]);
+
+	// 仮のピン
+	useEffect(() => {
+		const map = mapRef.current!;
+		draftRef.current?.remove();
+		draftRef.current = null;
+		if (!draft) return;
+		const marker = L.marker([draft.lat, draft.lng], {
+			icon: draftIcon(draft.label),
+			draggable: Boolean(handlers.current.onDraftMove),
+			zIndexOffset: 2000,
+		}).addTo(map);
+		marker.on("dragend", () => {
+			const { lat, lng } = marker.getLatLng().wrap();
+			handlers.current.onDraftMove?.({ lat, lng });
+		});
+		draftRef.current = marker;
+	}, [draft?.lat, draft?.lng, draft?.label]);
+
+	useImperativeHandle(
+		ref,
+		() => ({
+			flyTo(p, opts = {}) {
+				const map = mapRef.current;
+				if (!map) return;
+				const zoom = opts.zoom ?? Math.max(map.getZoom(), 14);
+				let target = L.latLng(p.lat, p.lng);
+				if (opts.offsetY) {
+					// 目的地を画面の真ん中より offsetY だけ上に出したい → 中心はその分だけ下にずらす
+					const pt = map.project(target, zoom).add([0, opts.offsetY]);
+					target = map.unproject(pt, zoom);
+				}
+				map.flyTo(target, zoom, { duration: 0.6 });
+			},
+			fitPins(list) {
+				const map = mapRef.current;
+				if (!map) return;
+				if (list.length === 0) map.setView(JAPAN.center, JAPAN.zoom);
+				else map.fitBounds(L.latLngBounds(list.map((p) => [p.latitude, p.longitude])), { padding: [48, 48], maxZoom: 15 });
+			},
+			invalidateSize() {
+				mapRef.current?.invalidateSize();
+			},
+		}),
+		[],
+	);
+
+	return <div ref={boxRef} className={className ?? "map"} />;
+}
