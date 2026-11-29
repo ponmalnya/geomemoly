@@ -17,7 +17,7 @@ export function createApp(jwks?: JWTVerifyGetKey) {
 	app.route("/api/groups", groups);
 	app.route("/api/invites", myInvites);
 
-	app.get("/", (c) => c.text("geomemoly"));
+	// 画面（/ や /app.js など）は Static Assets（public/）が返すので、ここには来ない（wrangler.jsonc の assets）
 
 	app.notFound((c) => c.json({ error: "not_found" }, 404));
 	app.onError((err, c) => {

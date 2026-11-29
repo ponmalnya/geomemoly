@@ -3,8 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
+    "vendor": "rm -rf public/vendor/leaflet && mkdir -p public/vendor && cp -r node_modules/leaflet/dist public/vendor/leaflet",
+    "predeploy": "npm run vendor",
     "deploy": "wrangler deploy",
+    "predev": "npm run vendor",
     "dev": "wrangler dev",
+    "prestart": "npm run vendor",
     "start": "wrangler dev",
     "test": "vitest",
     "cf-typegen": "wrangler types",
@@ -20,6 +24,7 @@
   },
   "dependencies": {
     "hono": "^4.13.23",
-    "jose": "^6.2.18"
+    "jose": "^6.2.18",
+    "leaflet": "^1.9.4"
   }
 }
