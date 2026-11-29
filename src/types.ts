@@ -8,7 +8,24 @@ export type AppEnv = {
 	};
 	Variables: {
 		email: string;
+		// requireUser を通ったあとで使える（users の自分の行）
+		user: User;
+		// requireMember を通ったあとで使える（URL の :groupId での自分の所属と実効権限）
+		member: Membership;
 	};
+};
+
+// 権限の種類（members.can_edit / can_delete / can_invite に対応）
+export type Permission = "edit" | "delete" | "invite";
+
+// グループ内での自分の立場。権限は「実効値」（ホストなら全部 true）
+export type Membership = {
+	group_id: string;
+	user_id: string;
+	is_host: boolean;
+	can_edit: boolean;
+	can_delete: boolean;
+	can_invite: boolean;
 };
 
 // 退会済みユーザー用の特別な行（migrations/0001_init.sql と同じ値）
