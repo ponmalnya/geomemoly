@@ -1,29 +1,192 @@
-import {
-	env,
-	createExecutionContext,
-	waitOnExecutionContext,
-	SELF,
-} from "cloudflare:test";
-import { describe, it, expect } from "vitest";
-import worker from "../src/index";
+import { env } from "cloudflare:test";
+import { exportJWK, generateKeyPair, SignJWT, createLocalJWKSet } from "jose";
+import { beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../src/index";
+import { DELETED_USER_ID } from "../src/types";
 
-// For now, you'll need to do something like this to get a correctly-typed
-// `Request` to pass to `worker.fetch()`.
-const IncomingRequest = Request<unknown, IncomingRequestCfProperties>;
+const TEAM = "test-team.cloudflareaccess.com";
+const AUD = "test-aud";
 
-describe("Hello World worker", () => {
-	it("responds with Hello World! (unit style)", async () => {
-		const request = new IncomingRequest("http://example.com");
-		// Create an empty context to pass to `worker.fetch()`.
-		const ctx = createExecutionContext();
-		const response = await worker.fetch(request, env, ctx);
-		// Wait for all `Promise`s passed to `ctx.waitUntil()` to settle before running test assertions
-		await waitOnExecutionContext(ctx);
-		expect(await response.text()).toMatchInlineSnapshot(`"Hello World!"`);
+// テストごとに別のメールを使って、DBの状態がぶつからないようにする
+let n = 0;
+const uniqueEmail = () => `user${++n}-${crypto.randomUUID()}@example.com`;
+
+// ローカル開発モード（DEV_USER_EMAIL）で叩くヘルパー
+function devRequest(email: string, method = "GET", body?: unknown) {
+	const app = createApp();
+	const init: RequestInit = { method };
+	if (body !== undefined) {
+		init.body = JSON.stringify(body);
+		init.headers = { "Content-Type": "application/json" };
+	}
+	return app.fetch(new Request("http://localhost/api/me", init), { ...env, DEV_USER_EMAIL: email });
+}
+
+describe("スキーマ", () => {
+	it("退会済みユーザーの行が1つだけ入っている", async () => {
+		const rows = await env.DB.prepare("SELECT user_id, mail_address FROM users WHERE is_deleted_user = 1").all();
+		expect(rows.results).toEqual([{ user_id: DELETED_USER_ID, mail_address: null }]);
 	});
 
-	it("responds with Hello World! (integration style)", async () => {
-		const response = await SELF.fetch("https://example.com");
-		expect(await response.text()).toMatchInlineSnapshot(`"Hello World!"`);
+	it("普通のユーザーはメールなしで作れない", async () => {
+		await expect(
+			env.DB.prepare("INSERT INTO users (user_id, name, mail_address) VALUES (?, 'x', NULL)")
+				.bind(crypto.randomUUID())
+				.run(),
+		).rejects.toThrow();
+	});
+
+	it("ピンが残っているユーザーは消せない（付け替え忘れ防止）", async () => {
+		const userId = crypto.randomUUID();
+		const groupId = crypto.randomUUID();
+		await env.DB.batch([
+			env.DB.prepare("INSERT INTO users (user_id, name, mail_address) VALUES (?, 'a', ?)").bind(userId, uniqueEmail()),
+			env.DB.prepare("INSERT INTO groups (group_id, group_name, host_user_id) VALUES (?, 'g', ?)").bind(groupId, userId),
+			env.DB.prepare(
+				"INSERT INTO pins (pin_id, group_id, user_id, title, latitude, longitude) VALUES (?, ?, ?, 'p', 35.0, 139.0)",
+			).bind(crypto.randomUUID(), groupId, userId),
+		]);
+		await expect(env.DB.prepare("DELETE FROM users WHERE user_id = ?").bind(userId).run()).rejects.toThrow();
+	});
+
+	it("グループを消すと pins / tags / members / pin_tags も消える（解散）", async () => {
+		const userId = crypto.randomUUID();
+		const groupId = crypto.randomUUID();
+		const pinId = crypto.randomUUID();
+		const tagId = crypto.randomUUID();
+		await env.DB.batch([
+			env.DB.prepare("INSERT INTO users (user_id, name, mail_address) VALUES (?, 'a', ?)").bind(userId, uniqueEmail()),
+			env.DB.prepare("INSERT INTO groups (group_id, group_name, host_user_id) VALUES (?, 'g', ?)").bind(groupId, userId),
+			env.DB.prepare("INSERT INTO members (group_id, user_id) VALUES (?, ?)").bind(groupId, userId),
+			env.DB.prepare(
+				"INSERT INTO pins (pin_id, group_id, user_id, title, latitude, longitude) VALUES (?, ?, ?, 'p', 35.0, 139.0)",
+			).bind(pinId, groupId, userId),
+			env.DB.prepare("INSERT INTO tags (tag_id, group_id, tag_name) VALUES (?, ?, '旅行')").bind(tagId, groupId),
+			env.DB.prepare("INSERT INTO pin_tags (pin_id, tag_id) VALUES (?, ?)").bind(pinId, tagId),
+		]);
+
+		await env.DB.prepare("DELETE FROM groups WHERE group_id = ?").bind(groupId).run();
+
+		const count = async (sql: string, id: string) =>
+			(await env.DB.prepare(sql).bind(id).first<{ c: number }>())!.c;
+		expect(await count("SELECT COUNT(*) AS c FROM pins WHERE group_id = ?", groupId)).toBe(0);
+		expect(await count("SELECT COUNT(*) AS c FROM tags WHERE group_id = ?", groupId)).toBe(0);
+		expect(await count("SELECT COUNT(*) AS c FROM members WHERE group_id = ?", groupId)).toBe(0);
+		expect(await count("SELECT COUNT(*) AS c FROM pin_tags WHERE pin_id = ?", pinId)).toBe(0);
+	});
+});
+
+describe("/api/me", () => {
+	it("未登録なら 404 not_registered", async () => {
+		const res = await devRequest(uniqueEmail());
+		expect(res.status).toBe(404);
+		expect(await res.json()).toEqual({ error: "not_registered" });
+	});
+
+	it("表示名を入れて登録 → GET で取れる", async () => {
+		const email = uniqueEmail();
+		const created = await devRequest(email, "POST", { name: "  ぽんまる  " });
+		expect(created.status).toBe(201);
+		const body = await created.json<{ name: string; mail_address: string }>();
+		expect(body.name).toBe("ぽんまる"); // 前後の空白は落とす
+		expect(body.mail_address).toBe(email);
+
+		const got = await devRequest(email);
+		expect(got.status).toBe(200);
+		expect((await got.json<{ name: string }>()).name).toBe("ぽんまる");
+	});
+
+	it("2回登録しようとしたら 409", async () => {
+		const email = uniqueEmail();
+		await devRequest(email, "POST", { name: "a" });
+		const res = await devRequest(email, "POST", { name: "b" });
+		expect(res.status).toBe(409);
+	});
+
+	it.each([[{}], [{ name: "" }], [{ name: "   " }], [{ name: "x".repeat(31) }], [{ name: 1 }]])(
+		"おかしな表示名は 400：%j",
+		async (body) => {
+			const res = await devRequest(uniqueEmail(), "POST", body);
+			expect(res.status).toBe(400);
+		},
+	);
+
+	it("表示名を変更できる", async () => {
+		const email = uniqueEmail();
+		await devRequest(email, "POST", { name: "before" });
+		const res = await devRequest(email, "PATCH", { name: "after" });
+		expect(res.status).toBe(200);
+		expect((await res.json<{ name: string }>()).name).toBe("after");
+	});
+
+	it("未登録で変更しようとしたら 404", async () => {
+		const res = await devRequest(uniqueEmail(), "PATCH", { name: "x" });
+		expect(res.status).toBe(404);
+	});
+});
+
+describe("Access の JWT 検証（本番モード）", () => {
+	let privateKey: CryptoKey;
+	let otherKey: CryptoKey;
+	let jwks: ReturnType<typeof createLocalJWKSet>;
+
+	beforeAll(async () => {
+		const pair = await generateKeyPair("RS256");
+		privateKey = pair.privateKey;
+		otherKey = (await generateKeyPair("RS256")).privateKey;
+		const jwk = await exportJWK(pair.publicKey);
+		jwks = createLocalJWKSet({ keys: [{ ...jwk, alg: "RS256", kid: "k1" }] });
+	});
+
+	const sign = (opts: { key?: CryptoKey; iss?: string; aud?: string; exp?: string; email?: string } = {}) =>
+		new SignJWT(opts.email === undefined ? { email: "jwt-user@example.com" } : { email: opts.email })
+			.setProtectedHeader({ alg: "RS256", kid: "k1" })
+			.setIssuer(opts.iss ?? `https://${TEAM}`)
+			.setAudience(opts.aud ?? AUD)
+			.setIssuedAt()
+			.setExpirationTime(opts.exp ?? "5m")
+			.sign(opts.key ?? privateKey);
+
+	// DEV_USER_EMAIL が入っていても、本番設定があれば JWT が優先されることも一緒に確かめる
+	const prodEnv = () => ({ ...env, ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD, DEV_USER_EMAIL: "dev@example.com" });
+
+	const call = (token?: string) =>
+		createApp(jwks).fetch(
+			new Request("http://localhost/api/me", token ? { headers: { "Cf-Access-Jwt-Assertion": token } } : {}),
+			prodEnv(),
+		);
+
+	it("正しいトークンなら通る（未登録なので 404 まで行く）", async () => {
+		const res = await call(await sign());
+		expect(res.status).toBe(404);
+	});
+
+	it("ヘッダーがなければ 401（DEV_USER_EMAIL があっても使わない）", async () => {
+		expect((await call()).status).toBe(401);
+	});
+
+	it("別の鍵で署名されていたら 401", async () => {
+		expect((await call(await sign({ key: otherKey }))).status).toBe(401);
+	});
+
+	it("aud が違ったら 401", async () => {
+		expect((await call(await sign({ aud: "other-app" }))).status).toBe(401);
+	});
+
+	it("iss が違ったら 401", async () => {
+		expect((await call(await sign({ iss: "https://evil.cloudflareaccess.com" }))).status).toBe(401);
+	});
+
+	it("期限切れなら 401", async () => {
+		expect((await call(await sign({ exp: "-1m" }))).status).toBe(401);
+	});
+
+	it("email が空なら 401", async () => {
+		expect((await call(await sign({ email: "" }))).status).toBe(401);
+	});
+
+	it("認証の設定が何もなければ 500（通さない）", async () => {
+		const res = await createApp().fetch(new Request("http://localhost/api/me"), { ...env });
+		expect(res.status).toBe(500);
 	});
 });
