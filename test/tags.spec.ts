@@ -61,6 +61,35 @@ describe("タグ作成", () => {
 		expect((await api(host.email, "POST", `/api/groups/${g}/tags`, { tag_name: "共通" })).status).toBe(201);
 	});
 
+	it("名前は NFKC してから trim して保存する（全角英数→半角、半角カナ→全角）", async () => {
+		const { host, g } = await setup();
+		const res = await api(host.email, "POST", `/api/groups/${g}/tags`, { tag_name: "\u3000ＡＢＣ１２３　" });
+		expect(res.status).toBe(201);
+		expect((await res.json<Tag>()).tag_name).toBe("ABC123");
+
+		const kana = await api(host.email, "POST", `/api/groups/${g}/tags`, { tag_name: "ｶﾌｪﾗﾃ" });
+		expect((await kana.json<Tag>()).tag_name).toBe("カフェラテ");
+	});
+
+	it("全角「ＡＢＣ」と半角「ABC」はぶつかる（409）。大文字小文字は区別する", async () => {
+		const { host, g } = await setup();
+		expect((await api(host.email, "POST", `/api/groups/${g}/tags`, { tag_name: "ABC" })).status).toBe(201);
+		const res = await api(host.email, "POST", `/api/groups/${g}/tags`, { tag_name: "ＡＢＣ" });
+		expect(res.status).toBe(409);
+		expect(await res.json()).toEqual({ error: "tag_name_taken" });
+		// 半角カナと全角カナもぶつかる
+		expect((await api(host.email, "POST", `/api/groups/${g}/tags`, { tag_name: "ｶﾌｪ" })).status).toBe(409);
+		// 大文字小文字は別物
+		expect((await api(host.email, "POST", `/api/groups/${g}/tags`, { tag_name: "abc" })).status).toBe(201);
+	});
+
+	it("文字数は正規化したあとで数える", async () => {
+		const { host, g } = await setup();
+		// 「㌔」は NFKC で「キロ」（2 文字）になる。19 + 1 文字 → 正規化後 21 文字なので 400
+		const res = await api(host.email, "POST", `/api/groups/${g}/tags`, { tag_name: "x".repeat(19) + "㌔" });
+		expect(res.status).toBe(400);
+	});
+
 	it.each([[{}], [{ tag_name: "" }], [{ tag_name: "  " }], [{ tag_name: "x".repeat(21) }], [{ tag_name: 1 }]])(
 		"おかしなタグ名は 400：%j",
 		async (body) => {
@@ -84,6 +113,20 @@ describe("タグ編集", () => {
 			(await api(editor.email, "PATCH", `/api/groups/${g}/tags/${created.tag_id}`, { tag_name: TAG_TEMPLATE[0] })).status,
 		).toBe(409);
 		expect((await api(viewer.email, "PATCH", `/api/groups/${g}/tags/${created.tag_id}`, { tag_name: "x" })).status).toBe(403);
+	});
+
+	it("名前変更でも NFKC する。全角にしても既存の半角とぶつかる", async () => {
+		const { editor, g } = await setup();
+		const a = await (await api(editor.email, "POST", `/api/groups/${g}/tags`, { tag_name: "ABC" })).json<Tag>();
+		const b = await (await api(editor.email, "POST", `/api/groups/${g}/tags`, { tag_name: "b" })).json<Tag>();
+		const clash = await api(editor.email, "PATCH", `/api/groups/${g}/tags/${b.tag_id}`, { tag_name: "ＡＢＣ" });
+		expect(clash.status).toBe(409);
+		// 自分自身を全角で付け直すのは同じ名前なので OK（保存されるのは半角）
+		const self = await api(editor.email, "PATCH", `/api/groups/${g}/tags/${a.tag_id}`, { tag_name: "ＡＢＣ" });
+		expect(self.status).toBe(200);
+		expect((await self.json<Tag>()).tag_name).toBe("ABC");
+		const renamed = await api(editor.email, "PATCH", `/api/groups/${g}/tags/${b.tag_id}`, { tag_name: "ｶﾞｲﾄﾞ" });
+		expect((await renamed.json<Tag>()).tag_name).toBe("ガイド");
 	});
 
 	it("他のグループのタグ・存在しないタグは 404", async () => {

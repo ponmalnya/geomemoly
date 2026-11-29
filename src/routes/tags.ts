@@ -19,7 +19,15 @@ const TAG_NAME_MAX = 20;
 
 type Tag = { tag_id: string; tag_name: string; create_date: string };
 
-const parseTagName = (body: Record<string, unknown> | null) => parseText(body?.tag_name, TAG_NAME_MAX);
+// タグ名は NFKC で正規化してから trim・文字数チェックする（決定事項：作成・名前変更の両方）。
+// 全角英数→半角、半角カナ→全角がそろうので、「ＡＢＣ」と「ABC」は同じ名前として UNIQUE にぶつかる。
+// 英字の大文字小文字は区別したまま。保存するのも正規化したあとの名前（比較用の列は持たない）
+function normalizeTagName(v: unknown): string | null {
+	if (typeof v !== "string") return null;
+	return parseText(v.normalize("NFKC"), TAG_NAME_MAX);
+}
+
+const parseTagName = (body: Record<string, unknown> | null) => normalizeTagName(body?.tag_name);
 
 function findTag(db: D1Database, groupId: string, tagId: string) {
 	return db
@@ -37,7 +45,7 @@ tags.get("/", async (c) => {
 	return c.json({ tags: results });
 });
 
-// 同じグループに同名タグがあれば 409（UNIQUE (group_id, tag_name) に任せる）
+// 同じグループに同名タグがあれば 409（正規化した名前で UNIQUE (group_id, tag_name) に任せる）
 tags.post("/", requirePermission("edit"), async (c) => {
 	const name = parseTagName(await readJson(c.req));
 	if (!name) return c.json({ error: "invalid_tag_name", max: TAG_NAME_MAX }, 400);
