@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { requirePermission } from "../guards";
 import { likePattern, type PinFields, parsePinFields, parseTagIds, SEARCH_MAX } from "../pin-input";
-import { type AppEnv, DELETED_USER_NAME, UNKNOWN_USER_NAME } from "../types";
+import { type AppEnv, DELETED_USER_NAME, PIN_RESTORE_DAYS, UNKNOWN_USER_NAME } from "../types";
 import { readJson } from "../validate";
 
 /**
@@ -15,6 +15,9 @@ import { readJson } from "../validate";
  *   - ユーザがピンの詳細を見る          → GET  /pins/:pinId（メンバー）
  *   - ユーザがピンを編集する            → PATCH /pins/:pinId（編集権限。他人のピンも可）
  *   - （ピンのタグを付け替える）        → PUT   /pins/:pinId/tags（編集権限）
+ *   - ユーザがピンを削除する（論理削除）→ DELETE /pins/:pinId（削除権限）
+ *   - ユーザが削除したピンを戻す        → GET  /pins/deleted、POST /pins/:pinId/restore（削除権限）
+ *       PIN_RESTORE_DAYS 日以内のものだけ
  *
  * サムネ（thumbnail_key / R2）は別 issue なのでここでは扱わない。
  */
@@ -183,6 +186,28 @@ pins.post("/", requirePermission("edit"), async (c) => {
 	return c.json(await findPinDetail(db, groupId, pinId), 201);
 });
 
+// 復元できる期限の境目。delete_date がこれ以上（新しい）なら戻せる。
+// delete_date は toISOString() と同じ形（…T..:..:..sssZ）なので文字列のまま比べられる
+const restoreCutoff = () => new Date(Date.now() - PIN_RESTORE_DAYS * 24 * 60 * 60 * 1000).toISOString();
+const restoreDeadline = (deleteDate: string) =>
+	new Date(new Date(deleteDate).getTime() + PIN_RESTORE_DAYS * 24 * 60 * 60 * 1000).toISOString();
+
+// 削除済み一覧（削除権限）。まだ戻せるものだけ、削除した新しい順
+// "/:pinId" より先に登録する（後だと "deleted" が pinId として扱われる）
+pins.get("/deleted", requirePermission("delete"), async (c) => {
+	const { results } = await c.env.DB.prepare(
+		`SELECT pin_id, title, latitude, longitude, visit_date, create_date, delete_date FROM pins
+		  WHERE group_id = ? AND delete_date IS NOT NULL AND delete_date >= ?
+		  ORDER BY delete_date DESC`,
+	)
+		.bind(c.req.param("groupId"), restoreCutoff())
+		.all<PinRow & { delete_date: string }>();
+	return c.json({
+		restore_days: PIN_RESTORE_DAYS,
+		pins: results.map((p) => ({ ...p, restore_deadline: restoreDeadline(p.delete_date) })),
+	});
+});
+
 pins.get("/:pinId", async (c) => {
 	const pin = await findPinDetail(c.env.DB, c.req.param("groupId")!, c.req.param("pinId"));
 	if (!pin) return c.json({ error: "pin_not_found" }, 404);
@@ -229,5 +254,33 @@ pins.put("/:pinId/tags", requirePermission("edit"), async (c) => {
 		db.prepare("DELETE FROM pin_tags WHERE pin_id = ?").bind(pinId),
 		insertPinTags(db, groupId, pinId, tagIds.value),
 	]);
+	return c.json(await findPinDetail(db, groupId, pinId));
+});
+
+// 論理削除（削除権限）。delete_date に今の時刻を入れるだけ。pin_tags は残す（復元で戻るように）
+pins.delete("/:pinId", requirePermission("delete"), async (c) => {
+	const result = await c.env.DB.prepare(
+		"UPDATE pins SET delete_date = ? WHERE group_id = ? AND pin_id = ? AND delete_date IS NULL",
+	)
+		.bind(new Date().toISOString(), c.req.param("groupId"), c.req.param("pinId"))
+		.run();
+	if (result.meta.changes === 0) return c.json({ error: "pin_not_found" }, 404);
+	return c.body(null, 204);
+});
+
+// 復元（削除権限）。PIN_RESTORE_DAYS 日を過ぎていたら 410
+pins.post("/:pinId/restore", requirePermission("delete"), async (c) => {
+	const db = c.env.DB;
+	const groupId = c.req.param("groupId")!;
+	const pinId = c.req.param("pinId");
+	const pin = await db
+		.prepare("SELECT delete_date FROM pins WHERE group_id = ? AND pin_id = ?")
+		.bind(groupId, pinId)
+		.first<{ delete_date: string | null }>();
+	if (!pin) return c.json({ error: "pin_not_found" }, 404);
+	if (pin.delete_date === null) return c.json({ error: "pin_not_deleted" }, 409);
+	if (pin.delete_date < restoreCutoff()) return c.json({ error: "restore_period_expired" }, 410);
+
+	await db.prepare("UPDATE pins SET delete_date = NULL WHERE group_id = ? AND pin_id = ?").bind(groupId, pinId).run();
 	return c.json(await findPinDetail(db, groupId, pinId));
 });

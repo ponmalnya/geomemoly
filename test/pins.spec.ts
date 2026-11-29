@@ -263,3 +263,88 @@ describe("タグの付け替え", () => {
 		expect((await api(host.email, "PUT", `/api/groups/${g}/pins/${pin.pin_id}/tags`, {})).status).toBe(400);
 	});
 });
+
+describe("論理削除・削除済み一覧・復元", () => {
+	const daysAgo = (d: number) => new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
+	const setDeleteDate = (pinId: string, date: string) =>
+		env.DB.prepare("UPDATE pins SET delete_date = ? WHERE pin_id = ?").bind(date, pinId).run();
+
+	it("削除権限があれば消せる。消したピンは一覧・詳細・編集から消えるが、行とタグは残る", async () => {
+		const { host, editor, deleter, g } = await setup();
+		const travel = await tagIdOf(g, "旅行");
+		const pin = await createPin(host.email, g, { tag_ids: [travel] });
+
+		expect((await api(editor.email, "DELETE", `/api/groups/${g}/pins/${pin.pin_id}`)).status).toBe(403);
+		expect((await api(deleter.email, "DELETE", `/api/groups/${g}/pins/${pin.pin_id}`)).status).toBe(204);
+		expect((await api(deleter.email, "DELETE", `/api/groups/${g}/pins/${pin.pin_id}`)).status).toBe(404);
+
+		expect(await listTitles(host.email, g)).toEqual([]);
+		expect(await listTitles(host.email, g, `?tag=${travel}`)).toEqual([]);
+		expect((await api(host.email, "GET", `/api/groups/${g}/pins/${pin.pin_id}`)).status).toBe(404);
+		expect((await api(host.email, "PATCH", `/api/groups/${g}/pins/${pin.pin_id}`, { title: "x" })).status).toBe(404);
+		expect((await api(host.email, "PUT", `/api/groups/${g}/pins/${pin.pin_id}/tags`, { tag_ids: [] })).status).toBe(404);
+
+		const row = await env.DB.prepare("SELECT delete_date FROM pins WHERE pin_id = ?").bind(pin.pin_id).first<{ delete_date: string }>();
+		expect(row!.delete_date).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+		expect(await env.DB.prepare("SELECT 1 FROM pin_tags WHERE pin_id = ?").bind(pin.pin_id).first()).not.toBeNull();
+	});
+
+	it("削除済み一覧は削除権限が必要で、戻せる期限内のものだけ新しい順に出る", async () => {
+		const { host, viewer, editor, deleter, g } = await setup();
+		const a = await createPin(host.email, g, { title: "a" });
+		const b = await createPin(host.email, g, { title: "b" });
+		const expired = await createPin(host.email, g, { title: "expired" });
+		await createPin(host.email, g, { title: "alive" });
+		await setDeleteDate(a.pin_id, daysAgo(3));
+		await setDeleteDate(b.pin_id, daysAgo(1));
+		await setDeleteDate(expired.pin_id, daysAgo(8));
+
+		expect((await api(viewer.email, "GET", `/api/groups/${g}/pins/deleted`)).status).toBe(403);
+		expect((await api(editor.email, "GET", `/api/groups/${g}/pins/deleted`)).status).toBe(403);
+
+		const res = await api(deleter.email, "GET", `/api/groups/${g}/pins/deleted`);
+		expect(res.status).toBe(200);
+		const body = await res.json<{ restore_days: number; pins: { title: string; delete_date: string; restore_deadline: string }[] }>();
+		expect(body.restore_days).toBe(7);
+		expect(body.pins.map((p) => p.title)).toEqual(["b", "a"]);
+		const p0 = body.pins[0];
+		expect(new Date(p0.restore_deadline).getTime() - new Date(p0.delete_date).getTime()).toBe(7 * 24 * 60 * 60 * 1000);
+	});
+
+	it("期限内なら復元できて、タグも戻る", async () => {
+		const { host, deleter, g } = await setup();
+		const travel = await tagIdOf(g, "旅行");
+		const pin = await createPin(host.email, g, { title: "戻す", tag_ids: [travel] });
+		await api(deleter.email, "DELETE", `/api/groups/${g}/pins/${pin.pin_id}`);
+		await setDeleteDate(pin.pin_id, daysAgo(6.9));
+
+		const res = await api(deleter.email, "POST", `/api/groups/${g}/pins/${pin.pin_id}/restore`);
+		expect(res.status).toBe(200);
+		expect((await res.json<Pin>()).tags).toEqual([{ tag_id: travel, tag_name: "旅行" }]);
+		expect(await listTitles(host.email, g)).toEqual(["戻す"]);
+	});
+
+	it("期限切れは 410、削除されていなければ 409、権限がなければ 403、ないピンは 404", async () => {
+		const { host, editor, g } = await setup();
+		const pin = await createPin(host.email, g);
+		const restore = (email: string, id = pin.pin_id) => api(email, "POST", `/api/groups/${g}/pins/${id}/restore`);
+
+		expect((await restore(host.email)).status).toBe(409);
+		await setDeleteDate(pin.pin_id, daysAgo(7.1));
+		const expired = await restore(host.email);
+		expect(expired.status).toBe(410);
+		expect(await expired.json()).toEqual({ error: "restore_period_expired" });
+		await setDeleteDate(pin.pin_id, daysAgo(1));
+		expect((await restore(editor.email)).status).toBe(403);
+		expect((await restore(host.email, crypto.randomUUID())).status).toBe(404);
+	});
+
+	it("他のグループのピンは消せない・戻せない", async () => {
+		const { host, g } = await setup();
+		const g2 = await createGroup(host.email);
+		const pin = await createPin(host.email, g2);
+		expect((await api(host.email, "DELETE", `/api/groups/${g}/pins/${pin.pin_id}`)).status).toBe(404);
+		await api(host.email, "DELETE", `/api/groups/${g2}/pins/${pin.pin_id}`);
+		expect((await api(host.email, "POST", `/api/groups/${g}/pins/${pin.pin_id}/restore`)).status).toBe(404);
+	});
+});
