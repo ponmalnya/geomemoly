@@ -38,6 +38,9 @@ export const PIN_RESTORE_DAYS = 7;
 // 招待の有効期限（日）。作ってからこの日数を過ぎると参加できない（仮決め）
 export const INVITE_EXPIRE_DAYS = 7;
 
+// サムネの最大サイズ（バイト）。フロントで縮小してから送る前提（仮決め）
+export const THUMBNAIL_MAX_BYTES = 2 * 1024 * 1024;
+
 // ピンの作成者の表示名（決定事項：抜けた人は「不明ユーザー」、退会した人は「退会済みユーザー」）
 export const UNKNOWN_USER_NAME = "不明ユーザー";
 export const DELETED_USER_NAME = "退会済みユーザー";
