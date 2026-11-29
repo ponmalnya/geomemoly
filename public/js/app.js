@@ -4,6 +4,7 @@ import { initCarousel } from "./carousel.js";
 import { $, closeModal, toast } from "./dom.js";
 import { searchPlace } from "./geocode.js";
 import { openCreateGroup, renderGroupBar } from "./groups.js";
+import { openMyInvites, refreshMyInvites } from "./invites.js";
 import { clearProposal, flyTo, initMap, proposeLocation, refreshMapSize } from "./map.js";
 import { readExif } from "./photo.js";
 import { openDeletedPins, openPin, openPinForm, reloadPins, reloadTags } from "./pins.js";
@@ -76,6 +77,8 @@ async function pinFromPhoto() {
 async function boot() {
 	$("#modal-close").addEventListener("click", closeModal);
 	$("#account-btn").addEventListener("click", openAccount);
+	$("#invites-btn").addEventListener("click", openMyInvites);
+	$("#no-group-invites").addEventListener("click", openMyInvites);
 	$("#no-group-create").addEventListener("click", openCreateGroup);
 	$("#deleted-btn").addEventListener("click", openDeletedPins);
 	$("#tags-btn").addEventListener("click", openTagManager);
@@ -98,6 +101,7 @@ async function boot() {
 	}
 	renderAccountButton();
 	await reloadGroups();
+	await refreshMyInvites();
 }
 
 // 外されたグループを開いていたときなど、どこかで group_not_found が出たら一覧を取り直す
