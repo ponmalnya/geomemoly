@@ -4,7 +4,7 @@ import { likePattern, type PinFields, parsePinFields, parseTagIds, SEARCH_MAX } 
 import { type AppEnv, PIN_RESTORE_DAYS } from "../types";
 import { thumbnailUrl } from "../thumbnail";
 import { userLabel } from "../user-label";
-import { readJson } from "../validate";
+import { isCheckViolation, readJson } from "../validate";
 
 /**
  * /api/groups/:groupId/pins — ピン（1 ピン = 1 グループ）
@@ -31,6 +31,7 @@ type PinRow = {
 	latitude: number;
 	longitude: number;
 	visit_date: string | null;
+	visit_time: string | null;
 	create_date: string;
 	thumbnail_key: string | null;
 };
@@ -66,7 +67,7 @@ async function findPinDetail(db: D1Database, groupId: string, pinId: string) {
 	const [pinRes, tagRes] = await db.batch([
 		db
 			.prepare(
-				`SELECT p.pin_id, p.title, p.latitude, p.longitude, p.visit_date, p.description, p.create_date, p.thumbnail_key,
+				`SELECT p.pin_id, p.title, p.latitude, p.longitude, p.visit_date, p.visit_time, p.description, p.create_date, p.thumbnail_key,
 				        p.user_id, u.name AS user_name, u.is_deleted_user,
 				        EXISTS (SELECT 1 FROM members m WHERE m.group_id = p.group_id AND m.user_id = p.user_id) AS is_member,
 				        p.update_date, p.updated_by, uu.name AS updater_name, uu.is_deleted_user AS updater_is_deleted_user,
@@ -93,6 +94,7 @@ async function findPinDetail(db: D1Database, groupId: string, pinId: string) {
 		latitude: row.latitude,
 		longitude: row.longitude,
 		visit_date: row.visit_date,
+		visit_time: row.visit_time,
 		description: row.description,
 		create_date: row.create_date,
 		thumbnail_url: thumbnailUrl(groupId, row.pin_id, row.thumbnail_key),
@@ -128,7 +130,7 @@ function insertPinTags(db: D1Database, groupId: string, pinId: string, tagIds: s
  * 一覧（削除されていないものだけ）。
  *   ?tag=<tag_id>（複数可）… どれか 1 つでも付いているピン（OR）
  *   ?q=<文字列>             … タイトルか説明に含まれるピン（部分一致）
- * 並びは訪問日の新しい順（訪問日なしは最後）→ 作成日の新しい順
+ * 並びは訪問日の新しい順（訪問日なしは最後）→ 同じ日なら時刻の遅い順（時刻なしはその日の最後）→ 作成日の新しい順
  */
 pins.get("/", async (c) => {
 	const groupId = c.req.param("groupId")!;
@@ -153,9 +155,9 @@ pins.get("/", async (c) => {
 	const [pinRes, tagRes] = await db.batch([
 		db
 			.prepare(
-				`SELECT p.pin_id, p.title, p.latitude, p.longitude, p.visit_date, p.create_date, p.thumbnail_key FROM pins p
+				`SELECT p.pin_id, p.title, p.latitude, p.longitude, p.visit_date, p.visit_time, p.create_date, p.thumbnail_key FROM pins p
 				  WHERE ${where.join(" AND ")}
-				  ORDER BY p.visit_date IS NULL, p.visit_date DESC, p.create_date DESC`,
+				  ORDER BY p.visit_date IS NULL, p.visit_date DESC, p.visit_time IS NULL, p.visit_time DESC, p.create_date DESC`,
 			)
 			.bind(...params),
 		// このグループの（削除されていない）ピンに付いているタグをまとめて取って、JS で振り分ける
@@ -185,6 +187,9 @@ pins.get("/", async (c) => {
 	});
 });
 
+// 時刻だけあって日付がない行を止める CHECK 制約の名前（migrations/0005_pins_visit_time.sql）
+const VISIT_TIME_NEEDS_DATE = "pins_visit_time_needs_date";
+
 // 作成（編集権限）。作成者は自分、グループは URL の :groupId
 pins.post("/", requirePermission("edit"), async (c) => {
 	const body = await readJson(c.req);
@@ -199,15 +204,20 @@ pins.post("/", requirePermission("edit"), async (c) => {
 
 	const f = fields.value;
 	const pinId = crypto.randomUUID();
-	await db.batch([
-		db
-			.prepare(
-				`INSERT INTO pins (pin_id, group_id, user_id, title, latitude, longitude, visit_date, description)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			)
-			.bind(pinId, groupId, c.get("user").user_id, f.title, f.latitude, f.longitude, f.visit_date, f.description),
-		insertPinTags(db, groupId, pinId, tagIds.value),
-	]);
+	try {
+		await db.batch([
+			db
+				.prepare(
+					`INSERT INTO pins (pin_id, group_id, user_id, title, latitude, longitude, visit_date, visit_time, description)
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				)
+				.bind(pinId, groupId, c.get("user").user_id, f.title, f.latitude, f.longitude, f.visit_date, f.visit_time, f.description),
+			insertPinTags(db, groupId, pinId, tagIds.value),
+		]);
+	} catch (err) {
+		if (isCheckViolation(err, VISIT_TIME_NEEDS_DATE)) return c.json({ error: "visit_time_requires_date" }, 400);
+		throw err;
+	}
 	return c.json(await findPinDetail(db, groupId, pinId), 201);
 });
 
@@ -221,7 +231,7 @@ const restoreDeadline = (deleteDate: string) =>
 // "/:pinId" より先に登録する（後だと "deleted" が pinId として扱われる）
 pins.get("/deleted", requirePermission("delete"), async (c) => {
 	const { results } = await c.env.DB.prepare(
-		`SELECT pin_id, title, latitude, longitude, visit_date, create_date, delete_date FROM pins
+		`SELECT pin_id, title, latitude, longitude, visit_date, visit_time, create_date, delete_date FROM pins
 		  WHERE group_id = ? AND delete_date IS NOT NULL AND delete_date >= ?
 		  ORDER BY delete_date DESC`,
 	)
@@ -242,7 +252,8 @@ pins.get("/:pinId", async (c) => {
 // 最終更新者・更新日時を入れる SET 句の中身（PATCH / PUT tags で使う。削除・復元では使わない）
 const touch = (userId: string) => ({ sql: "updated_by = ?, update_date = ?", params: [userId, new Date().toISOString()] });
 
-// 編集（編集権限）。送った項目だけ変える。visit_date / description は null で消せる。最終更新者も自分にする
+// 編集（編集権限）。送った項目だけ変える。visit_date / visit_time / description は null で消せる。最終更新者も自分にする。
+// 時刻が入っているピンの visit_date だけを null にすると 400 visit_time_requires_date（visit_time も一緒に null を送る）
 pins.patch("/:pinId", requirePermission("edit"), async (c) => {
 	const fields = parsePinFields(await readJson(c.req), "update");
 	if (!fields.ok) return c.json({ error: fields.error }, 400);
@@ -253,11 +264,15 @@ pins.patch("/:pinId", requirePermission("edit"), async (c) => {
 	const entries = Object.entries(fields.value) as [keyof PinFields, unknown][];
 	const set = entries.map(([k]) => `${k} = ?`).join(", ");
 	const t = touch(c.get("user").user_id);
-	const result = await c.env.DB.prepare(
-		`UPDATE pins SET ${set}, ${t.sql} WHERE group_id = ? AND pin_id = ? AND delete_date IS NULL`,
-	)
-		.bind(...entries.map(([, v]) => v), ...t.params, groupId, pinId)
-		.run();
+	let result: D1Result;
+	try {
+		result = await c.env.DB.prepare(`UPDATE pins SET ${set}, ${t.sql} WHERE group_id = ? AND pin_id = ? AND delete_date IS NULL`)
+			.bind(...entries.map(([, v]) => v), ...t.params, groupId, pinId)
+			.run();
+	} catch (err) {
+		if (isCheckViolation(err, VISIT_TIME_NEEDS_DATE)) return c.json({ error: "visit_time_requires_date" }, 400);
+		throw err;
+	}
 	if (result.meta.changes === 0) return c.json({ error: "pin_not_found" }, 404);
 	return c.json(await findPinDetail(c.env.DB, groupId, pinId));
 });

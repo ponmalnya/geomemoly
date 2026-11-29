@@ -19,3 +19,8 @@ export function parseText(value: unknown, max: number): string | null {
 export function isUniqueViolation(err: unknown): boolean {
 	return err instanceof Error && err.message.includes("UNIQUE constraint failed");
 }
+
+// SQLite の名前付き CHECK 制約の違反か（例：CONSTRAINT pins_visit_time_needs_date CHECK (...)）
+export function isCheckViolation(err: unknown, constraintName: string): boolean {
+	return err instanceof Error && err.message.includes(`CHECK constraint failed: ${constraintName}`);
+}

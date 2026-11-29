@@ -8,6 +8,7 @@ type Pin = {
 	latitude: number;
 	longitude: number;
 	visit_date: string | null;
+	visit_time: string | null;
 	description: string | null;
 	created_by: { user_id: string | null; name: string; status: string };
 	update_date: string | null;
@@ -226,6 +227,71 @@ describe("ピン編集", () => {
 
 		expect((await api(host.email, "PATCH", `/api/groups/${g}/pins/${pin.pin_id}`, { latitude: 100 })).status).toBe(400);
 		expect((await api(host.email, "PATCH", `/api/groups/${g}/pins/${crypto.randomUUID()}`, { title: "x" })).status).toBe(404);
+	});
+});
+
+describe("訪問時刻（visit_time）", () => {
+	const pinPath = (g: string, pinId: string) => `/api/groups/${g}/pins/${pinId}`;
+
+	it("作成で HH:MM を受け取り、詳細・一覧で返す。省略すれば null", async () => {
+		const { host, g } = await setup();
+		const pin = await createPin(host.email, g, { visit_date: "2026-11-01", visit_time: "09:05" });
+		expect(pin).toMatchObject({ visit_date: "2026-11-01", visit_time: "09:05" });
+		expect(await createPin(host.email, g)).toMatchObject({ visit_time: null });
+
+		const detail = await (await api(host.email, "GET", pinPath(g, pin.pin_id))).json<Pin>();
+		expect(detail.visit_time).toBe("09:05");
+		const { pins } = await (await api(host.email, "GET", `/api/groups/${g}/pins`)).json<{ pins: Pin[] }>();
+		expect(pins.find((p) => p.pin_id === pin.pin_id)?.visit_time).toBe("09:05");
+	});
+
+	it.each(["9:05", "24:00", "12:60", "12:00:00", "", 900])("おかしな時刻は 400：%j", async (visit_time) => {
+		const { host, g } = await setup();
+		const res = await api(host.email, "POST", `/api/groups/${g}/pins`, { ...base, visit_date: "2026-11-01", visit_time });
+		expect(res.status).toBe(400);
+		expect(await res.json()).toEqual({ error: "invalid_visit_time" });
+	});
+
+	it("日付なしで時刻だけは作れない（400 visit_time_requires_date）", async () => {
+		const { host, g } = await setup();
+		const res = await api(host.email, "POST", `/api/groups/${g}/pins`, { ...base, visit_time: "10:00" });
+		expect(res.status).toBe(400);
+		expect(await res.json()).toEqual({ error: "visit_time_requires_date" });
+		expect(await listTitles(host.email, g)).toEqual([]);
+	});
+
+	it("編集で時刻を入れる・変える・null で消せる。日付だけ消そうとすると 400 で何も変わらない", async () => {
+		const { host, g } = await setup();
+		const pin = await createPin(host.email, g, { visit_date: "2026-11-01" });
+
+		const set = await api(host.email, "PATCH", pinPath(g, pin.pin_id), { visit_time: "18:30" });
+		expect(await set.json()).toMatchObject({ visit_date: "2026-11-01", visit_time: "18:30" });
+
+		const dateOnly = await api(host.email, "PATCH", pinPath(g, pin.pin_id), { title: "x", visit_date: null });
+		expect(dateOnly.status).toBe(400);
+		expect(await dateOnly.json()).toEqual({ error: "visit_time_requires_date" });
+		const after = await (await api(host.email, "GET", pinPath(g, pin.pin_id))).json<Pin>();
+		expect(after).toMatchObject({ title: base.title, visit_date: "2026-11-01", visit_time: "18:30", update_date: expect.any(String) });
+
+		const both = await api(host.email, "PATCH", pinPath(g, pin.pin_id), { visit_date: null, visit_time: null });
+		expect(await both.json()).toMatchObject({ visit_date: null, visit_time: null });
+	});
+
+	it("日付のないピンに時刻だけ足そうとすると 400", async () => {
+		const { host, g } = await setup();
+		const pin = await createPin(host.email, g);
+		const res = await api(host.email, "PATCH", pinPath(g, pin.pin_id), { visit_time: "10:00" });
+		expect(res.status).toBe(400);
+		expect(await res.json()).toEqual({ error: "visit_time_requires_date" });
+	});
+
+	it("一覧は訪問日 → 時刻の遅い順。時刻なしはその日の最後", async () => {
+		const { host, g } = await setup();
+		await createPin(host.email, g, { title: "朝", visit_date: "2026-11-01", visit_time: "08:00" });
+		await createPin(host.email, g, { title: "時刻なし", visit_date: "2026-11-01" });
+		await createPin(host.email, g, { title: "夜", visit_date: "2026-11-01", visit_time: "21:00" });
+		await createPin(host.email, g, { title: "次の日", visit_date: "2026-11-02", visit_time: "07:00" });
+		expect(await listTitles(host.email, g)).toEqual(["次の日", "夜", "朝", "時刻なし"]);
 	});
 });
 
