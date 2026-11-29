@@ -103,6 +103,45 @@ describe("/api/me", () => {
 		expect(res.status).toBe(409);
 	});
 
+	it("SELECT のあとで先に登録されていても（同時登録）、UNIQUE 違反を 409 にする", async () => {
+		const email = uniqueEmail();
+		await devRequest(email, "POST", { name: "first" });
+
+		// 「まだ登録されていない」と見えた直後にもう 1 本が INSERT した状況を作る：
+		// 最初の SELECT だけ null を返す DB に差し替えて、2 本目の POST を流す
+		let firstSelect = true;
+		const racyDb = new Proxy(env.DB, {
+			get(target, prop) {
+				if (prop !== "prepare") return Reflect.get(target, prop);
+				return (sql: string) => {
+					const stmt = target.prepare(sql);
+					if (!firstSelect || !sql.startsWith("SELECT * FROM users WHERE mail_address")) return stmt;
+					firstSelect = false;
+					return { bind: () => ({ first: async () => null }) };
+				};
+			},
+		});
+		const res = await createApp().fetch(
+			new Request("http://localhost/api/me", {
+				method: "POST",
+				body: JSON.stringify({ name: "second" }),
+				headers: { "Content-Type": "application/json" },
+			}),
+			{ ...env, DB: racyDb, DEV_USER_EMAIL: email },
+		);
+		expect(res.status).toBe(409);
+		expect(await res.json()).toEqual({ error: "already_registered" });
+	});
+
+	it("同時に 2 回 POST しても 500 にならない（201 と 409 が 1 本ずつ）", async () => {
+		const email = uniqueEmail();
+		const [a, b] = await Promise.all([
+			devRequest(email, "POST", { name: "a" }),
+			devRequest(email, "POST", { name: "b" }),
+		]);
+		expect([a.status, b.status].sort()).toEqual([201, 409]);
+	});
+
 	it.each([[{}], [{ name: "" }], [{ name: "   " }], [{ name: "x".repeat(31) }], [{ name: 1 }]])(
 		"おかしな表示名は 400：%j",
 		async (body) => {
