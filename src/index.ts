@@ -6,6 +6,7 @@ import { geocode } from "./routes/geocode";
 import { groups } from "./routes/groups";
 import { me } from "./routes/me";
 import { myInvites } from "./routes/my-invites";
+import { reverseGeocode } from "./routes/reverse-geocode";
 import type { AppEnv } from "./types";
 
 // jwks を引数で差し替えられるようにしてある（テストでは自前の鍵を使うため）
@@ -18,6 +19,7 @@ export function createApp(jwks?: JWTVerifyGetKey) {
 	app.route("/api/groups", groups);
 	app.route("/api/invites", myInvites);
 	app.route("/api/geocode", geocode);
+	app.route("/api/reverse-geocode", reverseGeocode);
 
 	// 画面（/ や /app.js など）は Static Assets（public/）が返すので、ここには来ない（wrangler.jsonc の assets）
 

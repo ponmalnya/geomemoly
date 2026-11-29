@@ -21,7 +21,11 @@ export type MapHandle = {
 	fitPins: (pins: MapPin[]) => void;
 	// 表示の大きさが変わったあとに呼ぶ（Leaflet は見えていない間の大きさを測れない）
 	invalidateSize: () => void;
+	// 今の表示（ピン登録の画面を同じ位置で開くため）
+	getView: () => MapViewState;
 };
+
+export type MapViewState = { lat: number; lng: number; zoom: number };
 
 type Props = {
 	pins: MapPin[];
@@ -32,6 +36,8 @@ type Props = {
 	// ドラッグで仮のピンを動かしたとき
 	onDraftMove?: (p: LatLng) => void;
 	className?: string;
+	// 最初に表示する場所（なければ日本全体）
+	initialView?: MapViewState;
 	ref?: Ref<MapHandle>;
 };
 
@@ -65,7 +71,7 @@ function draftIcon(label?: string): L.DivIcon {
 	return L.divIcon({ html: root, className: "gm-marker-wrap", iconSize: [22, 22], iconAnchor: [11, 22] });
 }
 
-export function MapView({ pins, selectedId = null, onSelectPin, onMapClick, draft = null, onDraftMove, className, ref }: Props) {
+export function MapView({ pins, selectedId = null, onSelectPin, onMapClick, draft = null, onDraftMove, className, initialView, ref }: Props) {
 	const boxRef = useRef<HTMLDivElement>(null);
 	const mapRef = useRef<L.Map | null>(null);
 	const layerRef = useRef<L.LayerGroup | null>(null);
@@ -77,17 +83,22 @@ export function MapView({ pins, selectedId = null, onSelectPin, onMapClick, draf
 
 	// 地図を作る（1 回だけ。StrictMode で 2 回走っても片付けてから作り直す）
 	useEffect(() => {
-		const map = L.map(boxRef.current!, { zoomControl: true }).setView(JAPAN.center, JAPAN.zoom);
+		const map = L.map(boxRef.current!, { zoomControl: true });
+		if (initialView) map.setView([initialView.lat, initialView.lng], initialView.zoom);
+		else map.setView(JAPAN.center, JAPAN.zoom);
 		// OSM 公式タイル。帰属表記（© OpenStreetMap contributors）は右下に常に出す（タイル利用規約）
 		L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
 			maxZoom: 19,
 			attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
 		}).addTo(map);
 		layerRef.current = L.layerGroup().addTo(map);
-		map.on("click", (e: L.LeafletMouseEvent) => {
+		// クリック（タップ）と、長押し（スマホでは長押しで contextmenu が来る）
+		const onPick = (e: L.LeafletMouseEvent) => {
 			const { lat, lng } = e.latlng.wrap(); // 横に回したときの 180 度を超えた経度を戻す
 			handlers.current.onMapClick?.({ lat, lng });
-		});
+		};
+		map.on("click", onPick);
+		map.on("contextmenu", onPick);
 		mapRef.current = map;
 		// 親の大きさが変わったら測り直す（パネルの開け閉め・画面の回転など）
 		const observer = new ResizeObserver(() => map.invalidateSize());
@@ -176,6 +187,12 @@ export function MapView({ pins, selectedId = null, onSelectPin, onMapClick, draf
 			},
 			invalidateSize() {
 				mapRef.current?.invalidateSize();
+			},
+			getView() {
+				const map = mapRef.current;
+				if (!map) return { lat: JAPAN.center[0], lng: JAPAN.center[1], zoom: JAPAN.zoom };
+				const c = map.getCenter().wrap();
+				return { lat: c.lat, lng: c.lng, zoom: map.getZoom() };
 			},
 		}),
 		[],

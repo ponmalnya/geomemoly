@@ -583,3 +583,157 @@ button:focus-visible {
 .pin-card-date {
 	font-size: 12px;
 }
+
+.row.nowrap {
+	flex-wrap: nowrap;
+}
+.row.nowrap input {
+	flex: 1;
+	min-width: 0;
+}
+.grow {
+	flex: 1;
+	min-width: 120px;
+}
+.inline {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+.chips.wrap {
+	flex-wrap: wrap;
+	overflow: visible;
+}
+.chip.flat {
+	box-shadow: none;
+}
+.chip.dashed {
+	border-style: dashed;
+	color: var(--accent);
+}
+.result-list.bordered {
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	margin: 6px 0;
+	max-height: 220px;
+	overflow: auto;
+}
+
+/* ---- 地図を押した場所・地名検索の結果から「ピンを立てる」 ---- */
+.draft-card {
+	position: absolute;
+	left: 50%;
+	bottom: 16px;
+	transform: translateX(-50%);
+	z-index: 650;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	background: var(--bg);
+	border: 1px solid var(--accent);
+	border-radius: var(--radius);
+	box-shadow: var(--shadow);
+	padding: 8px 8px 8px 14px;
+	max-width: calc(100% - 24px);
+}
+.draft-card > span {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.draft-card button {
+	flex: none;
+}
+
+/* ---- ピン登録（② / S③）：地図の上に重ねて全画面で開く ---- */
+.editor {
+	position: fixed;
+	inset: 0;
+	z-index: 3000;
+	background: var(--bg);
+	display: flex;
+	flex-direction: column;
+}
+.editor-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--line);
+}
+.editor-head h1 {
+	margin: 0;
+	font-size: 17px;
+}
+.editor-body {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+}
+.editor.wide .editor-map {
+	position: relative;
+	flex: 1;
+}
+.editor.wide .editor-form {
+	width: min(440px, 45%);
+	overflow: auto;
+	padding: 16px;
+	border-left: 1px solid var(--line);
+}
+.map-hint {
+	position: absolute;
+	left: 50%;
+	bottom: 12px;
+	transform: translateX(-50%);
+	z-index: 500;
+	margin: 0;
+	background: rgba(255, 255, 255, 0.92);
+	border-radius: 999px;
+	padding: 4px 12px;
+	font-size: 12px;
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+	white-space: nowrap;
+	max-width: calc(100% - 24px);
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.editor-form textarea {
+	resize: vertical;
+}
+.editor-form .field > input,
+.editor-form .field > textarea {
+	width: 100%;
+}
+.editor-actions {
+	margin-top: 8px;
+}
+.dropzone {
+	border: 2px dashed var(--line);
+	border-radius: var(--radius);
+	padding: 12px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+	text-align: center;
+}
+.dropzone.over {
+	border-color: var(--accent);
+	background: var(--accent-soft);
+}
+.dropzone-preview {
+	max-width: 100%;
+	max-height: 180px;
+	border-radius: 8px;
+}
+.suggestion {
+	border: 1px solid var(--accent);
+	background: var(--accent-soft);
+	border-radius: var(--radius);
+	padding: 10px 12px;
+	margin-bottom: 12px;
+}
+.suggestion p {
+	margin-bottom: 6px;
+}

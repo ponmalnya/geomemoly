@@ -67,3 +67,6 @@ export type MyInvite = {
 
 // 地名検索（GET /api/geocode）
 export type Place = { name: string; display_name: string; latitude: number; longitude: number };
+
+// 座標から地名（GET /api/reverse-geocode。国土地理院）。引けなければ name: null
+export type ReversePlace = { name: string | null; prefecture: string | null; municipality: string | null; area: string | null };
