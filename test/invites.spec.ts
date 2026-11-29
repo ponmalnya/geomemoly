@@ -141,3 +141,93 @@ describe("招待の取り消し", () => {
 		expect(await res.json()).toEqual({ error: "invite_already_accepted" });
 	});
 });
+
+describe("自分宛ての招待・参加", () => {
+	type MyInvite = { invite_id: string; group_id: string; group_name: string; invited_by: { name: string } };
+	const myList = async (email: string) => {
+		const res = await api(email, "GET", "/api/invites");
+		expect(res.status).toBe(200);
+		return (await res.json<{ invites: MyInvite[] }>()).invites;
+	};
+
+	it("自分宛てのまだ使える招待だけ見える（他人宛て・期限切れ・参加済み・取り消し済みは出ない）", async () => {
+		const { host, g } = await setup();
+		const guest = await registerUser("guest");
+		const ok = await invite(host.email, g, guest.email.toUpperCase()); // 大文字で招待しても一致する
+		const g2 = await createGroup(host.email, "g2");
+		const expired = await invite(host.email, g2, guest.email);
+		await expire(expired.invite_id);
+		const g3 = await createGroup(host.email, "g3");
+		const cancelled = await invite(host.email, g3, guest.email);
+		await api(host.email, "DELETE", `/api/groups/${g3}/invites/${cancelled.invite_id}`);
+		await invite(host.email, g3, uniqueEmail()); // 他人宛て
+
+		const list = await myList(guest.email);
+		expect(list.map((i) => i.invite_id)).toEqual([ok.invite_id]);
+		expect(list[0]).toMatchObject({ group_id: g, group_name: "g", invited_by: { name: "host" } });
+	});
+
+	it("表示名が未登録なら 403 not_registered", async () => {
+		const res = await api(uniqueEmail(), "GET", "/api/invites");
+		expect(res.status).toBe(403);
+	});
+
+	it("参加すると members 行ができて権限は全部なし。招待の行は参加済みで残る", async () => {
+		const { host, g } = await setup();
+		const guest = await registerUser("guest");
+		const inv = await invite(host.email, g, guest.email);
+
+		expect((await api(guest.email, "GET", `/api/groups/${g}`)).status).toBe(404);
+		const res = await api(guest.email, "POST", `/api/invites/${inv.invite_id}/accept`);
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ group_id: g, group_name: "g" });
+
+		const group = await (await api(guest.email, "GET", `/api/groups/${g}`)).json<{ me: unknown }>();
+		expect(group.me).toEqual({ is_host: false, can_edit: false, can_delete: false, can_invite: false });
+
+		const { invites } = await (await api(host.email, "GET", `/api/groups/${g}/invites`)).json<{ invites: Invite[] }>();
+		expect(invites.find((i) => i.invite_id === inv.invite_id)?.status).toBe("accepted");
+		expect(await myList(guest.email)).toEqual([]);
+
+		// 2 回目は 409
+		const again = await api(guest.email, "POST", `/api/invites/${inv.invite_id}/accept`);
+		expect(again.status).toBe(409);
+		expect(await again.json()).toEqual({ error: "invite_already_accepted" });
+	});
+
+	it("期限切れは 410、他人宛て・ないものは 404", async () => {
+		const { host, g } = await setup();
+		const guest = await registerUser("guest");
+		const other = await registerUser("other");
+		const inv = await invite(host.email, g, guest.email);
+
+		expect((await api(other.email, "POST", `/api/invites/${inv.invite_id}/accept`)).status).toBe(404);
+		expect((await api(guest.email, "POST", `/api/invites/${crypto.randomUUID()}/accept`)).status).toBe(404);
+
+		await expire(inv.invite_id);
+		const res = await api(guest.email, "POST", `/api/invites/${inv.invite_id}/accept`);
+		expect(res.status).toBe(410);
+		expect(await res.json()).toEqual({ error: "invite_expired" });
+		expect((await api(guest.email, "GET", `/api/groups/${g}`)).status).toBe(404);
+	});
+
+	it("すでにメンバーなら 409 already_member で、招待は未参加のまま", async () => {
+		const { host, viewer, g } = await setup();
+		const inv = await invite(host.email, g, viewer.email);
+		expect(await myList(viewer.email)).toEqual([]); // メンバーのグループの招待は一覧に出ない
+		const res = await api(viewer.email, "POST", `/api/invites/${inv.invite_id}/accept`);
+		expect(res.status).toBe(409);
+		expect(await res.json()).toEqual({ error: "already_member" });
+		const row = await env.DB.prepare("SELECT is_accepted FROM invites WHERE invite_id = ?").bind(inv.invite_id).first();
+		expect(row).toEqual({ is_accepted: 0 });
+	});
+
+	it("抜けた人も、新しい招待でまた参加できる（入室順は新しくなる）", async () => {
+		const { host, viewer, g } = await setup();
+		await api(viewer.email, "POST", `/api/groups/${g}/leave`);
+		const inv = await invite(host.email, g, viewer.email);
+		expect((await api(viewer.email, "POST", `/api/invites/${inv.invite_id}/accept`)).status).toBe(200);
+		const { members } = await (await api(host.email, "GET", `/api/groups/${g}/members`)).json<{ members: { user_id: string }[] }>();
+		expect(members.at(-1)?.user_id).toBe(viewer.user_id);
+	});
+});
