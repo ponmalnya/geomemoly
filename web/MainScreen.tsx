@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { Group, PinDetail as PinDetailType, PinSummary, Place } from "./api/types";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { api } from "./api/client";
+import type { Group, MyInvite, PinDetail as PinDetailType, PinSummary, Place } from "./api/types";
 import { useApp } from "./AppContext";
 import { Carousel } from "./main/Carousel";
 import { PinDetail } from "./main/PinDetail";
@@ -9,30 +10,111 @@ import { useGroupData } from "./main/useGroupData";
 import { type LatLng, type MapHandle, MapView } from "./map/MapView";
 import { type EditorStart, PinEditor } from "./pin/PinEditor";
 import { UnifiedSearch } from "./search/UnifiedSearch";
+import { AccountScreen } from "./settings/AccountScreen";
+import { CreateGroupForm } from "./settings/CreateGroupForm";
+import { GroupSettings } from "./settings/GroupSettings";
+import { MyInvitesList } from "./settings/MyInvites";
+import { Overlay } from "./ui/Overlay";
 import { useToast } from "./ui/Toast";
+import { useLoad } from "./useLoad";
 
 /**
- * ログイン・登録が済んだあとの画面。グループがなければ案内だけ出す
+ * 上のバーから開く画面（招待・グループ設定、アカウント、自分宛ての招待）。
+ * グループを切り替えると地図の画面は作り直す（key）ので、これらはその外側で持つ
+ */
+type Chrome = {
+	openSettings: (opts?: { creating?: boolean }) => void;
+	openAccount: () => void;
+	openInvites: () => void;
+	myInvites: MyInvite[];
+	// 設定画面でグループの中身（タグ・ピン・メンバー）を変えたら増える。地図の画面はこれを見て取り直す
+	dataVersion: number;
+};
+const ChromeContext = createContext<Chrome | null>(null);
+const useChrome = () => useContext(ChromeContext)!;
+
+type OverlayKind = { kind: "settings"; creating?: boolean } | { kind: "account" } | { kind: "invites" } | null;
+
+/**
+ * ログイン・登録が済んだあとの画面。グループがなければ案内（作る・招待に参加する）だけ出す
  */
 export function MainScreen() {
 	const { group } = useApp();
-	if (!group) return <NoGroupScreen />;
-	// グループが変わったら中身を作り直す（地図の位置・選択・検索などを持ち越さない）
-	return <MapScreen key={group.group_id} group={group} />;
+	const [overlay, setOverlay] = useState<OverlayKind>(null);
+	const [dataVersion, setDataVersion] = useState(0);
+	const invites = useLoad(() => api<{ invites: MyInvite[] }>("GET", "/api/invites"), []);
+	const myInvites = invites.data?.invites ?? [];
+
+	const chrome: Chrome = {
+		openSettings: (opts) => setOverlay({ kind: "settings", creating: opts?.creating }),
+		openAccount: () => setOverlay({ kind: "account" }),
+		openInvites: () => {
+			invites.reload();
+			setOverlay({ kind: "invites" });
+		},
+		myInvites,
+		dataVersion,
+	};
+	const close = () => setOverlay(null);
+
+	return (
+		<ChromeContext.Provider value={chrome}>
+			{group ? (
+				// グループが変わったら中身を作り直す（地図の位置・選択・検索などを持ち越さない）
+				<MapScreen key={group.group_id} group={group} />
+			) : (
+				<NoGroupScreen reloadInvites={invites.reload} />
+			)}
+			{overlay?.kind === "settings" && (
+				<GroupSettings onClose={close} onChanged={() => setDataVersion((v) => v + 1)} startCreating={overlay.creating} />
+			)}
+			{overlay?.kind === "account" && <AccountScreen onClose={close} />}
+			{overlay?.kind === "invites" && (
+				<Overlay title="自分宛ての招待" onClose={close}>
+					<MyInvitesList invites={myInvites} reload={invites.reload} onJoined={close} />
+				</Overlay>
+			)}
+		</ChromeContext.Provider>
+	);
 }
 
-function NoGroupScreen() {
+function AccountButton() {
 	const { me } = useApp();
+	const { openAccount } = useChrome();
+	return (
+		<button type="button" className="account-button" onClick={openAccount} title="アカウント（表示名の変更・退会）">
+			{me.name}
+		</button>
+	);
+}
+
+function MyInvitesButton() {
+	const { myInvites, openInvites } = useChrome();
+	if (myInvites.length === 0) return null;
+	return (
+		<button type="button" className="invites-badge" onClick={openInvites}>
+			招待 {myInvites.length}
+		</button>
+	);
+}
+
+function NoGroupScreen({ reloadInvites }: { reloadInvites: () => void }) {
+	const { myInvites } = useChrome();
 	return (
 		<div className="app">
 			<header className="topbar">
 				<strong className="brand">geomemoly</strong>
 				<div className="spacer" />
-				<span>{me.name}</span>
+				<AccountButton />
 			</header>
 			<main className="center-screen">
-				<p>まだどのグループにも入っていません。</p>
-				<p className="muted">グループを作るか、招待してもらってください。</p>
+				<div className="card-panel">
+					<h1>グループがありません</h1>
+					<p className="muted">グループを作るか、招待してもらってください。</p>
+					<CreateGroupForm autoFocus />
+					<h2>自分宛ての招待</h2>
+					<MyInvitesList invites={myInvites} reload={reloadInvites} />
+				</div>
 			</main>
 		</div>
 	);
@@ -47,6 +129,7 @@ function NoGroupScreen() {
  */
 function MapScreen({ group }: { group: Group }) {
 	const { groups, switchGroup } = useApp();
+	const chrome = useChrome();
 	const toast = useToast();
 	const data = useGroupData(group);
 	const { pins, tags, tagIds, members, fitKey } = data;
@@ -60,6 +143,16 @@ function MapScreen({ group }: { group: Group }) {
 	// ピンの登録・編集の画面（null なら閉じている）
 	const [editor, setEditor] = useState<EditorStart | null>(null);
 	const canEdit = group.me.can_edit;
+
+	// 設定画面でタグ・ピン・メンバーを変えたら取り直す（詳細も）
+	const firstVersion = useRef(chrome.dataVersion);
+	useEffect(() => {
+		if (chrome.dataVersion === firstVersion.current) return;
+		data.reloadTags();
+		data.reloadMembers();
+		data.reloadPins();
+		setDetailKey((k) => k + 1);
+	}, [chrome.dataVersion]);
 
 	// グループを開いたとき・絞り込みを変えたときは、ピンが全部入るように地図を合わせる
 	useEffect(() => {
@@ -140,10 +233,43 @@ function MapScreen({ group }: { group: Group }) {
 	return (
 		<div className="app">
 			<header className="topbar">
-				<GroupSwitcher groups={groups} group={group} onSwitch={switchGroup} />
+				<GroupSwitcher
+					groups={groups}
+					group={group}
+					onSwitch={switchGroup}
+					extra={(close) => (
+						<>
+							<hr />
+							<button
+								type="button"
+								className="menu-item"
+								onClick={() => {
+									close();
+									chrome.openSettings({ creating: true });
+								}}
+							>
+								＋ 新しいグループ
+							</button>
+							<button
+								type="button"
+								className="menu-item"
+								onClick={() => {
+									close();
+									chrome.openSettings();
+								}}
+							>
+								グループの設定
+							</button>
+						</>
+					)}
+				/>
 				<UnifiedSearch groupId={group.group_id} tags={tags} onPickPin={pickSearchedPin} onPickPlace={pickPlace} />
 				<div className="spacer" />
-				<MemberAvatars members={members} />
+				<MemberAvatars members={members} onClick={() => chrome.openSettings()} />
+				<MyInvitesButton />
+				<button type="button" onClick={() => chrome.openSettings()}>
+					{group.me.can_invite ? "グループに招待" : "グループの設定"}
+				</button>
 				{canEdit && (
 					<>
 						<button type="button" onClick={() => openEditor({ mode: "create", pickPhoto: true })}>
@@ -154,6 +280,7 @@ function MapScreen({ group }: { group: Group }) {
 						</button>
 					</>
 				)}
+				<AccountButton />
 			</header>
 			<div className="map-area">
 				<MapView
