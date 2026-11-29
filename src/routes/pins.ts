@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import { requirePermission } from "../guards";
 import { likePattern, type PinFields, parsePinFields, parseTagIds, SEARCH_MAX } from "../pin-input";
-import { type AppEnv, DELETED_USER_NAME, PIN_RESTORE_DAYS, UNKNOWN_USER_NAME } from "../types";
+import { type AppEnv, PIN_RESTORE_DAYS } from "../types";
+import { userLabel } from "../user-label";
 import { readJson } from "../validate";
 
 /**
@@ -46,13 +47,7 @@ type PinDetailRow = PinRow & {
 };
 type TagRow = { pin_id: string; tag_id: string; tag_name: string };
 
-// 作成者・更新者の表示。退会した人 → 退会済みユーザー、グループを抜けた人 → 不明ユーザー（どちらも user_id は出さない）
-function userLabel(userId: string, name: string, isDeletedUser: number, isMember: number) {
-	if (isDeletedUser === 1) return { user_id: null, name: DELETED_USER_NAME, status: "deleted_user" as const };
-	if (isMember !== 1) return { user_id: null, name: UNKNOWN_USER_NAME, status: "unknown" as const };
-	return { user_id: userId, name, status: "member" as const };
-}
-
+// 作成者・更新者の表示（判定の中身は src/user-label.ts）
 const createdBy = (row: PinDetailRow) => userLabel(row.user_id, row.user_name, row.is_deleted_user, row.is_member);
 
 // 更新者は NULL を先に見る（HANDOFF §6）。NULL のまま userLabel に通すと
