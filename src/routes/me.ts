@@ -1,5 +1,6 @@
 import { Hono } from "hono";
-import type { AppEnv, User } from "../types";
+import { leaveStatements } from "../leave";
+import { type AppEnv, DELETED_USER_ID, type User } from "../types";
 import { isUniqueViolation } from "../validate";
 
 /**
@@ -9,6 +10,7 @@ import { isUniqueViolation } from "../validate";
  *   - ユーザが初回ログイン時に表示名を入力する（アカウントをつくる） → POST
  *   - ユーザが表示名を変更する                                   → PATCH
  *   - （画面を開いたとき、登録済みかを確認する）                  → GET
+ *   - ユーザが退会する                                           → DELETE
  */
 export const me = new Hono<AppEnv>();
 
@@ -79,4 +81,38 @@ me.patch("/", async (c) => {
 
 	const user = await findByEmail(c.env.DB, c.get("email"));
 	return c.json(toResponse(user!));
+});
+
+/**
+ * 退会。全部を 1 つの batch（トランザクション）でやる。途中で失敗したら何も変わらない。
+ *   1. 入っているグループを全部脱退する（/leave と同じ処理：ホストなら入った順で引き継ぎ、最後の 1 人なら解散）
+ *   2. pins.user_id / pins.updated_by / invites.invited_by を退会済みユーザーに付け替える
+ *      （updated_by が NULL の行は WHERE updated_by = ? に当たらないので触られない）
+ *   3. users の行を消す（members は CASCADE。付け替え忘れがあれば FK でエラーになって全部戻る）
+ * 順番は HANDOFF §6 のとおり。groups.host_user_id も NO ACTION なので、1 を先にやらないと 3 で FK エラーになる。
+ * 自分宛ての招待（invites.mail_address）は users と FK でつながっていないので、そのまま残る。
+ * TODO: 解散したグループの R2 画像の削除は #8
+ */
+me.delete("/", async (c) => {
+	const db = c.env.DB;
+	const user = await findByEmail(db, c.get("email"));
+	if (!user) return c.json({ error: "not_registered" }, 404);
+
+	const { results } = await db
+		.prepare("SELECT group_id FROM members WHERE user_id = ? ORDER BY join_date, group_id")
+		.bind(user.user_id)
+		.all<{ group_id: string }>();
+
+	const reassign = (table: "pins" | "invites", column: "user_id" | "updated_by" | "invited_by") =>
+		db.prepare(`UPDATE ${table} SET ${column} = ?1 WHERE ${column} = ?2`).bind(DELETED_USER_ID, user.user_id);
+
+	await db.batch([
+		...results.flatMap((g) => leaveStatements(db, g.group_id, user.user_id)),
+		reassign("pins", "user_id"),
+		reassign("pins", "updated_by"),
+		reassign("invites", "invited_by"),
+		// 上の SELECT のあとで別のグループに参加していても、members は CASCADE で消える（ホストにはなっていない）
+		db.prepare("DELETE FROM users WHERE user_id = ?").bind(user.user_id),
+	]);
+	return c.body(null, 204);
 });
