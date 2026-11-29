@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { JWTVerifyGetKey } from "jose";
 import { accessAuth } from "./auth";
+import { groups } from "./routes/groups";
 import { me } from "./routes/me";
 import type { AppEnv } from "./types";
 
@@ -11,6 +12,7 @@ export function createApp(jwks?: JWTVerifyGetKey) {
 	// /api 以下は全部ログイン必須
 	app.use("/api/*", accessAuth(jwks));
 	app.route("/api/me", me);
+	app.route("/api/groups", groups);
 
 	app.get("/", (c) => c.text("geomemoly"));
 
