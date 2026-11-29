@@ -22,6 +22,10 @@
 	// サムネ画像（非公開）。Worker 経由でだけ返す（/api/groups/:groupId/pins/:pinId/thumbnail）
 	// ローカル（wrangler dev / vitest）はシミュレーションのバケットを使う。
 	// 本番のバケットは本人が作る：npx wrangler r2 bucket create geomemoly-images
+	// 定期処理（src/cleanup.ts）。UTC で書く。"0 18 * * *" = 毎日 03:00 JST
+	"triggers": {
+		"crons": ["0 18 * * *"]
+	},
 	"r2_buckets": [
 		{
 			"binding": "IMAGES",
