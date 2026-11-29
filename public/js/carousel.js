@@ -1,4 +1,4 @@
-import { h } from "./dom.js";
+import { h, visitText } from "./dom.js";
 import { focusPin } from "./map.js";
 import { hooks } from "./state.js";
 
@@ -32,7 +32,7 @@ export function renderCarousel(pins) {
 					? h("img", { src: pin.thumbnail_url, alt: "", loading: "lazy" })
 					: h("div", { class: "noimg" }, "📍"),
 				h("div", { class: "card-title" }, pin.title),
-				h("div", { class: "muted" }, pin.visit_date ?? "日付なし"),
+				h("div", { class: "muted" }, visitText(pin) || "日付なし"),
 				h("div", { class: "card-tags" }, pin.tags.map((t) => h("span", { class: "badge" }, t.tag_name))),
 			),
 		),

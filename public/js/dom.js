@@ -56,3 +56,7 @@ export function formatDateTime(iso) {
 	if (!iso) return "";
 	return new Date(iso).toLocaleString("ja-JP", { dateStyle: "short", timeStyle: "short" });
 }
+
+// ピンの訪問日時 "2026-11-01 09:05"（時刻なしなら日付だけ、どちらもなければ ""）。
+// 時刻は現地の時刻のまま入っている（タイムゾーンは持たない）ので、変換せずにそのまま出す
+export const visitText = (pin) => [pin.visit_date, pin.visit_time].filter(Boolean).join(" ");

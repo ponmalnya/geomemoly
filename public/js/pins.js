@@ -1,6 +1,6 @@
 import { api, groupPath } from "./api.js";
 import { renderCarousel, scrollToPin } from "./carousel.js";
-import { closeModal, formatDateTime, h, openModal, toast } from "./dom.js";
+import { closeModal, formatDateTime, h, openModal, toast, visitText } from "./dom.js";
 import { renderMarkers } from "./map.js";
 import { hooks, state } from "./state.js";
 
@@ -56,7 +56,7 @@ export async function openPin(pinId) {
 			"div",
 			{ class: "pin-detail" },
 			pin.thumbnail_url ? h("img", { class: "thumb", src: pin.thumbnail_url, alt: "" }) : null,
-			h("p", {}, pin.visit_date ? `訪問日：${pin.visit_date}` : "訪問日なし"),
+			h("p", {}, pin.visit_date ? `訪問：${visitText(pin)}` : "訪問日なし"),
 			pin.tags.length > 0 ? h("p", {}, pin.tags.map((t) => h("span", { class: "badge" }, t.tag_name))) : null,
 			pin.description ? h("p", { class: "description" }, pin.description) : null,
 			h("p", { class: "muted" }, `作成：${who(pin.created_by)}（${formatDateTime(pin.create_date)}）`),
@@ -77,12 +77,13 @@ export async function openPin(pinId) {
 /**
  * 入力画面（作成・編集共通）
  *   作成：{ mode: "create", lat, lng, file? }   編集：{ mode: "edit", pin }
- * 名前・日付・タグ・メモ
+ * 名前・日付・時刻・タグ・メモ
  */
 export function openPinForm(opts) {
 	const pin = opts.mode === "edit" ? opts.pin : null;
 	const title = h("input", { value: pin?.title ?? "", maxlength: 50, required: true, placeholder: "例：鎌倉の大仏" });
 	const date = h("input", { type: "date", value: pin?.visit_date ?? "" });
+	const time = h("input", { type: "time", step: 60, value: pin?.visit_time ?? "" });
 	const description = h("textarea", { rows: 4, maxlength: 1000 }, pin?.description ?? "");
 	const checked = new Set((pin?.tags ?? []).map((t) => t.tag_id));
 	const tagBoxes = state.tags.map((t) => ({
@@ -95,11 +96,18 @@ export function openPinForm(opts) {
 		{
 			onsubmit: async (e) => {
 				e.preventDefault();
+				// 時刻だけで日付がない状態はサーバーも 400 にする。送る前に止める
+				if (time.value && !date.value) return toast("時刻を入れるときは日付も入れてください");
 				const button = form.querySelector("button[type=submit]");
 				button.disabled = true;
 				try {
 					const tagIds = tagBoxes.filter((x) => x.box.checked).map((x) => x.tag.tag_id);
-					const fields = { title: title.value, visit_date: date.value || null, description: description.value };
+					const fields = {
+						title: title.value,
+						visit_date: date.value || null,
+						visit_time: time.value || null,
+						description: description.value,
+					};
 					pin ? await updatePin(pin, fields, tagIds) : await createPin(opts, fields, tagIds);
 					closeModal();
 					toast(pin ? "保存しました" : "ピンを立てました");
@@ -112,7 +120,7 @@ export function openPinForm(opts) {
 			},
 		},
 		h("label", {}, "名前（50 文字まで）", title),
-		h("label", {}, "訪問日", date),
+		h("div", { class: "row" }, h("label", {}, "訪問日", date), h("label", {}, "時刻（なくてもいい）", time)),
 		h(
 			"fieldset",
 			{ class: "tags" },
