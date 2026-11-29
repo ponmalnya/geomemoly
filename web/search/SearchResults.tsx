@@ -13,10 +13,11 @@ type Props = {
 	places: ReturnType<typeof usePlaceSearch>;
 	onPickPin: (pin: PinSummary) => void;
 	onPickPlace: (place: Place) => void;
-	placeButtonText?: string;
+	// 地名検索のボタンの文字（スマホは「地名をもっと検索」）
+	placeSearchLabel?: string;
 };
 
-export function SearchResults({ q, pins, places, onPickPin, onPickPlace, placeButtonText }: Props) {
+export function SearchResults({ q, pins, places, onPickPin, onPickPlace, placeSearchLabel }: Props) {
 	const text = q.trim();
 	const placeShownFor = places.q === text && (places.results !== null || places.loading || places.error);
 	return (
@@ -54,8 +55,8 @@ export function SearchResults({ q, pins, places, onPickPin, onPickPlace, placeBu
 			<section>
 				<h3 className="search-section-title">地名（新しくピンを立てる）</h3>
 				{!placeShownFor ? (
-					<button type="button" className="link small" disabled={!text} onClick={() => places.search(text)}>
-						{text ? `「${text}」を地名で検索（Enter）` : (placeButtonText ?? "地名を入れて Enter で検索")}
+					<button type="button" className={placeSearchLabel ? "small" : "link small"} disabled={!text} onClick={() => places.search(text)}>
+						{!text ? "地名を入れて Enter で検索" : placeSearchLabel ? `${placeSearchLabel}：「${text}」` : `「${text}」を地名で検索（Enter）`}
 					</button>
 				) : places.loading ? (
 					<p className="muted small">地名を検索しています…</p>
