@@ -99,7 +99,7 @@ groups.post("/", async (c) => {
 	return c.json(toResponse(group!, userId), 201);
 });
 
-// ここから下は URL の :groupId のメンバーだけ（違えば 404）
+// ここから下は URL の :groupId のメンバーだけ（違えば 403 forbidden。存在しないグループも同じ）
 // Hono の "/:groupId/*" は "/:groupId" 自体にもマッチするので 1 行でいい
 groups.use("/:groupId/*", requireMember);
 

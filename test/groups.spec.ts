@@ -60,16 +60,18 @@ describe("/api/groups 作成・一覧・詳細", () => {
 		expect(groups[1].me).toEqual({ is_host: false, can_edit: true, can_delete: false, can_invite: false });
 	});
 
-	it("詳細：メンバーなら取れる、メンバーでなければ 404（存在も見せない）", async () => {
+	it("詳細：メンバーなら取れる、メンバーでなければ 403 forbidden。存在しないグループも 403（存在を見せない）", async () => {
 		const a = await registerUser();
 		const other = await registerUser();
 		const g = await createGroup(a.email);
 		expect((await api(a.email, "GET", `/api/groups/${g}`)).status).toBe(200);
 
 		const res = await api(other.email, "GET", `/api/groups/${g}`);
-		expect(res.status).toBe(404);
-		expect(await res.json()).toEqual({ error: "group_not_found" });
-		expect((await api(a.email, "GET", `/api/groups/${crypto.randomUUID()}`)).status).toBe(404);
+		expect(res.status).toBe(403);
+		expect(await res.json()).toEqual({ error: "forbidden" });
+		const missing = await api(a.email, "GET", `/api/groups/${crypto.randomUUID()}`);
+		expect(missing.status).toBe(403);
+		expect(await missing.json()).toEqual({ error: "forbidden" });
 	});
 });
 
@@ -104,6 +106,6 @@ describe("/api/groups/:groupId 名前変更・解散", () => {
 		expect(await env.DB.prepare("SELECT 1 FROM groups WHERE group_id = ?").bind(g).first()).toBeNull();
 		const tags = await env.DB.prepare("SELECT COUNT(*) AS c FROM tags WHERE group_id = ?").bind(g).first<{ c: number }>();
 		expect(tags!.c).toBe(0);
-		expect((await api(member.email, "GET", `/api/groups/${g}`)).status).toBe(404);
+		expect((await api(member.email, "GET", `/api/groups/${g}`)).status).toBe(403);
 	});
 });

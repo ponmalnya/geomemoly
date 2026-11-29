@@ -31,11 +31,11 @@ describe("メンバー一覧", () => {
 		]);
 	});
 
-	it("メンバーでなければ 404", async () => {
+	it("メンバーでなければ 403", async () => {
 		const host = await registerUser();
 		const other = await registerUser();
 		const g = await createGroup(host.email);
-		expect((await api(other.email, "GET", `/api/groups/${g}/members`)).status).toBe(404);
+		expect((await api(other.email, "GET", `/api/groups/${g}/members`)).status).toBe(403);
 	});
 });
 
@@ -49,7 +49,7 @@ describe("脱退", () => {
 		const res = await api(m.email, "POST", `/api/groups/${g}/leave`);
 		expect(res.status).toBe(200);
 		expect(await res.json()).toEqual({ dissolved: false, host_user_id: host.user_id });
-		expect((await api(m.email, "GET", `/api/groups/${g}`)).status).toBe(404);
+		expect((await api(m.email, "GET", `/api/groups/${g}`)).status).toBe(403);
 	});
 
 	it("ホストが抜けたら join_date が一番早い人に引き継ぐ（登録順ではない）", async () => {
@@ -101,8 +101,8 @@ describe("メンバー除外", () => {
 		await addMember(g, m.user_id);
 
 		expect((await api(host.email, "DELETE", `/api/groups/${g}/members/${m.user_id}`)).status).toBe(204);
-		expect((await api(m.email, "GET", `/api/groups/${g}`)).status).toBe(404);
-		// もういないので 404
+		expect((await api(m.email, "GET", `/api/groups/${g}`)).status).toBe(403);
+		// もういないので 404（グループには入っているので、ここはメンバーが見つからない 404）
 		expect((await api(host.email, "DELETE", `/api/groups/${g}/members/${m.user_id}`)).status).toBe(404);
 	});
 

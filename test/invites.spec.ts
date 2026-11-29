@@ -47,11 +47,11 @@ describe("招待の作成", () => {
 		expect(days).toBeLessThan(INVITE_EXPIRE_DAYS + 0.01);
 	});
 
-	it("招待権限がなければ 403、メンバーでなければ 404", async () => {
+	it("招待権限がなければ 403、メンバーでなければ 403", async () => {
 		const { viewer, g } = await setup();
 		expect((await api(viewer.email, "POST", `/api/groups/${g}/invites`, { mail_address: "a@b.c" })).status).toBe(403);
 		const other = await registerUser();
-		expect((await api(other.email, "POST", `/api/groups/${g}/invites`, { mail_address: "a@b.c" })).status).toBe(404);
+		expect((await api(other.email, "POST", `/api/groups/${g}/invites`, { mail_address: "a@b.c" })).status).toBe(403);
 	});
 
 	it.each([[{}], [{ mail_address: "" }], [{ mail_address: "no-at" }], [{ mail_address: "a b@c.d" }], [{ mail_address: 1 }]])(
@@ -177,7 +177,7 @@ describe("自分宛ての招待・参加", () => {
 		const guest = await registerUser("guest");
 		const inv = await invite(host.email, g, guest.email);
 
-		expect((await api(guest.email, "GET", `/api/groups/${g}`)).status).toBe(404);
+		expect((await api(guest.email, "GET", `/api/groups/${g}`)).status).toBe(403);
 		const res = await api(guest.email, "POST", `/api/invites/${inv.invite_id}/accept`);
 		expect(res.status).toBe(200);
 		expect(await res.json()).toEqual({ group_id: g, group_name: "g" });
@@ -208,7 +208,7 @@ describe("自分宛ての招待・参加", () => {
 		const res = await api(guest.email, "POST", `/api/invites/${inv.invite_id}/accept`);
 		expect(res.status).toBe(410);
 		expect(await res.json()).toEqual({ error: "invite_expired" });
-		expect((await api(guest.email, "GET", `/api/groups/${g}`)).status).toBe(404);
+		expect((await api(guest.email, "GET", `/api/groups/${g}`)).status).toBe(403);
 	});
 
 	it("すでにメンバーなら 409 already_member で、招待は未参加のまま", async () => {

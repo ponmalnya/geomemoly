@@ -27,12 +27,12 @@ describe("タグ一覧", () => {
 		expect(tags.map((t) => t.tag_name).sort()).toEqual([...TAG_TEMPLATE].sort());
 	});
 
-	it("メンバーでなければ 404、他のグループのタグは出ない", async () => {
+	it("メンバーでなければ 403、他のグループのタグは出ない", async () => {
 		const { g } = await setup();
 		const other = await registerUser();
 		const g2 = await createGroup(other.email);
 		await api(other.email, "POST", `/api/groups/${g2}/tags`, { tag_name: "g2だけ" });
-		expect((await api(other.email, "GET", `/api/groups/${g}/tags`)).status).toBe(404);
+		expect((await api(other.email, "GET", `/api/groups/${g}/tags`)).status).toBe(403);
 
 		const { tags } = await (await api(other.email, "GET", `/api/groups/${g2}/tags`)).json<{ tags: Tag[] }>();
 		expect(tags.map((t) => t.tag_name)).toContain("g2だけ");

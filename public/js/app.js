@@ -104,7 +104,7 @@ async function boot() {
 	await refreshMyInvites();
 }
 
-// 外されたグループを開いていたときなど、どこかで group_not_found が出たら一覧を取り直す
+// 外されたグループを開いていたときなど、どこかで forbidden が出たら一覧を取り直す
 setOnGroupGone(() => {
 	closeModal();
 	reloadGroups().catch((err) => toast(err.message));

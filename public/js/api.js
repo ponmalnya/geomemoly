@@ -14,8 +14,7 @@ const MESSAGES = {
 	not_registered: "表示名がまだ登録されていません",
 	invalid_name: "表示名は 1〜30 文字で入れてください",
 	invalid_group_name: "グループ名は 1〜50 文字で入れてください",
-	group_not_found: "グループが見つかりません（外された・解散された可能性があります）",
-	forbidden: "権限がありません",
+	forbidden: "権限がありません（グループから外された・解散された可能性もあります）",
 	cannot_remove_self: "自分は外せません（脱退を使ってください）",
 	cannot_change_host: "ホストの権限は変えられません",
 	member_not_found: "メンバーが見つかりません",
@@ -65,7 +64,9 @@ export async function api(method, path, body) {
 	const data = res.status === 204 ? null : await res.json().catch(() => null);
 	if (!res.ok) {
 		// 開いているグループから外された・解散されたとき。どの画面で起きても一覧を取り直す（app.js が入れる）
-		if (data?.error === "group_not_found") onGroupGone();
+		// API は「メンバーでない」も「権限が足りない」も 403 forbidden なので区別できない。
+		// 一覧を取り直せば、まだメンバーならそのまま・外されていれば別のグループに移る
+		if (data?.error === "forbidden") onGroupGone();
 		throw new ApiError(res.status, data?.error, data);
 	}
 	return data;
