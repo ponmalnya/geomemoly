@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { requireHost, requireMember, requirePermission, requireUser } from "../guards";
+import { dissolveStatements } from "../leave";
 import { TAG_TEMPLATE } from "../tag-template";
 import type { AppEnv } from "../types";
 import { parseText, readJson } from "../validate";
@@ -122,9 +123,9 @@ groups.patch("/:groupId", requirePermission("edit"), async (c) => {
 });
 
 // 解散（ホストのみ）。pins / tags / members / pin_tags / invites は CASCADE で消える
-// TODO: R2 のサムネ削除は別 issue（DB の CASCADE では消えない）
+// R2 のサムネは dissolved_groups に記録して、定期処理で消す（src/cleanup.ts）
 groups.delete("/:groupId", requireHost, async (c) => {
-	await c.env.DB.prepare("DELETE FROM groups WHERE group_id = ?").bind(c.req.param("groupId")).run();
+	await c.env.DB.batch(dissolveStatements(c.env.DB, c.req.param("groupId")));
 	return c.body(null, 204);
 });
 

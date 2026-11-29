@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { JWTVerifyGetKey } from "jose";
 import { accessAuth } from "./auth";
+import { runCleanup } from "./cleanup";
 import { groups } from "./routes/groups";
 import { me } from "./routes/me";
 import { myInvites } from "./routes/my-invites";
@@ -27,4 +28,13 @@ export function createApp(jwks?: JWTVerifyGetKey) {
 	return app;
 }
 
-export default createApp();
+const app = createApp();
+
+export default {
+	fetch: app.fetch,
+	// Cron Triggers（wrangler.jsonc の triggers.crons）。論理削除ピンの物理削除と、解散したグループの R2 画像の掃除
+	async scheduled(controller: ScheduledController, env: Env, _ctx: ExecutionContext) {
+		const result = await runCleanup(env, new Date(controller.scheduledTime));
+		console.log("cleanup", controller.cron, JSON.stringify(result));
+	},
+} satisfies ExportedHandler<Env>;

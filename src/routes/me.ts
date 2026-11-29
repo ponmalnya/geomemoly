@@ -91,7 +91,7 @@ me.patch("/", async (c) => {
  *   3. users の行を消す（members は CASCADE。付け替え忘れがあれば FK でエラーになって全部戻る）
  * 順番は HANDOFF §6 のとおり。groups.host_user_id も NO ACTION なので、1 を先にやらないと 3 で FK エラーになる。
  * 自分宛ての招待（invites.mail_address）は users と FK でつながっていないので、そのまま残る。
- * TODO: 解散したグループの R2 画像の削除は #8
+ * 解散したグループの R2 画像は leaveStatements が dissolved_groups に記録し、定期処理で消す（#8）
  */
 me.delete("/", async (c) => {
 	const db = c.env.DB;
