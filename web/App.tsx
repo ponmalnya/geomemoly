@@ -52,6 +52,13 @@ export function App() {
 		})();
 	}, [reloadGroups]);
 
+	// どこでも拾っていないエラーは画面に出す（旧フロントと同じ）
+	useEffect(() => {
+		const onRejection = (e: PromiseRejectionEvent) => toast(errorMessage(e.reason));
+		window.addEventListener("unhandledrejection", onRejection);
+		return () => window.removeEventListener("unhandledrejection", onRejection);
+	}, [toast]);
+
 	// どこかで forbidden が出たら（外された・解散された・権限を外された）一覧と権限を取り直す
 	useEffect(() => {
 		setOnForbidden(() => {
