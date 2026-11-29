@@ -5,8 +5,10 @@ import type { AppEnv, Membership, Permission, User } from "./types";
  * ルートの前に置くチェック（ミドルウェア）をまとめたもの。
  *
  *   requireUser        … 表示名を登録済みか。未登録なら 403 not_registered
- *   requireMember      … URL の :groupId のメンバーか。違えば 404 group_not_found
- *                        （グループが存在するかどうかも他人には見せない）
+ *   requireMember      … URL の :groupId のメンバーか。違えば 403 forbidden
+ *                        存在しないグループも同じ 403 forbidden にする（#21 仮決め）。
+ *                        404 と 403 を分けると、他人のグループ ID が実在するかを
+ *                        外から確かめられてしまうので、区別しない
  *   requirePermission  … そのグループで edit / delete / invite 権限があるか、ホスト限定か。
  *                        なければ 403 forbidden
  *
@@ -72,9 +74,9 @@ export function hasPermission(m: Membership, perm: Permission): boolean {
 
 export const requireMember = createMiddleware<AppEnv>(async (c, next) => {
 	const groupId = c.req.param("groupId");
-	if (!groupId) return c.json({ error: "group_not_found" }, 404);
+	if (!groupId) return c.json({ error: "forbidden" }, 403);
 	const m = await findMembership(c.env.DB, groupId, c.get("user").user_id);
-	if (!m) return c.json({ error: "group_not_found" }, 404);
+	if (!m) return c.json({ error: "forbidden" }, 403);
 	c.set("member", m);
 	await next();
 });

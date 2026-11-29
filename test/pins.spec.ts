@@ -115,10 +115,10 @@ describe("ピン一覧・絞り込み・検索", () => {
 		expect(await listTitles(viewer.email, g)).toEqual(["new", "old", "nodate"]);
 	});
 
-	it("メンバーでなければ 404", async () => {
+	it("メンバーでなければ 403", async () => {
 		const { g } = await setup();
 		const stranger = await registerUser();
-		expect((await api(stranger.email, "GET", `/api/groups/${g}/pins`)).status).toBe(404);
+		expect((await api(stranger.email, "GET", `/api/groups/${g}/pins`)).status).toBe(403);
 	});
 
 	it("タグで絞り込める（複数指定は OR）。一覧にもタグが付いて返る", async () => {

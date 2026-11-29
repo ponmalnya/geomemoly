@@ -116,13 +116,13 @@ describe("サムネの登録・差し替え", () => {
 		expect(listed.objects.filter((o) => o.key.includes(pin.pin_id))).toEqual([]);
 	});
 
-	it("編集権限がなければ 403、削除済み・ないピンは 404、メンバーでなければ 404", async () => {
+	it("編集権限がなければ 403、削除済み・ないピンは 404、メンバーでなければ 403", async () => {
 		const { host, viewer, g, pin, path } = await setup();
 		expect((await upload(viewer.email, path, img.JPEG)).status).toBe(403);
 		expect((await upload(host.email, `/api/groups/${g}/pins/${crypto.randomUUID()}/thumbnail`, img.JPEG)).status).toBe(404);
 		const outsider = await registerUser();
-		expect((await upload(outsider.email, path, img.JPEG)).status).toBe(404);
-		expect((await get(outsider.email, path)).status).toBe(404);
+		expect((await upload(outsider.email, path, img.JPEG)).status).toBe(403);
+		expect((await get(outsider.email, path)).status).toBe(403);
 
 		await api(host.email, "DELETE", `/api/groups/${g}/pins/${pin.pin_id}`);
 		expect((await upload(host.email, path, img.JPEG)).status).toBe(404);
