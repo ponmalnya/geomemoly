@@ -14,3 +14,8 @@ export function parseText(value: unknown, max: number): string | null {
 	if (trimmed.length === 0 || trimmed.length > max) return null;
 	return trimmed;
 }
+
+// SQLite の UNIQUE 制約違反か（D1 はエラーメッセージに含めて返す）
+export function isUniqueViolation(err: unknown): boolean {
+	return err instanceof Error && err.message.includes("UNIQUE constraint failed");
+}

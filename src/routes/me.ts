@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { AppEnv, User } from "../types";
+import { isUniqueViolation } from "../validate";
 
 /**
  * /api/me — ログイン中の自分
@@ -28,11 +29,6 @@ function findByEmail(db: D1Database, email: string) {
 		.prepare("SELECT * FROM users WHERE mail_address = ?")
 		.bind(email)
 		.first<User>();
-}
-
-// SQLite の UNIQUE 制約違反か（D1 はエラーメッセージに含めて返す）
-function isUniqueViolation(err: unknown): boolean {
-	return err instanceof Error && err.message.includes("UNIQUE constraint failed");
 }
 
 // 返すときはこの形にそろえる（mail_address などを毎回全部返さない）
