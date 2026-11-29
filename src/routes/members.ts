@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { requireHost } from "../guards";
+import { leaveStatements } from "../leave";
 import type { AppEnv } from "../types";
 import { readJson } from "../validate";
 
@@ -53,32 +54,11 @@ members.get("/members", async (c) => {
 	return c.json({ members: results.map(toResponse) });
 });
 
-// 脱退。ホスト引き継ぎ・解散まで 1 トランザクション（batch）でやる。
-// 「次のホスト」は SQL の中で選ぶ（JS で選んでから UPDATE すると、その間に相手が抜けたときにずれるため）
+// 脱退。ホスト引き継ぎ・解散まで 1 トランザクション（batch）でやる（中身は src/leave.ts）
 members.post("/leave", async (c) => {
 	const db = c.env.DB;
 	const groupId = c.req.param("groupId")!;
-	const userId = c.get("user").user_id;
-
-	const nextHost = `
-		SELECT user_id FROM members WHERE group_id = ?1 AND user_id <> ?2
-		 ORDER BY join_date, user_id LIMIT 1`;
-	await db.batch([
-		// 1. 自分がホストで、ほかに誰かいれば、入った順で次の人をホストにする
-		db
-			.prepare(
-				`UPDATE groups SET host_user_id = (${nextHost})
-				  WHERE group_id = ?1 AND host_user_id = ?2 AND EXISTS (${nextHost})`,
-			)
-			.bind(groupId, userId),
-		// 2. 自分の members 行を消す
-		db.prepare("DELETE FROM members WHERE group_id = ?1 AND user_id = ?2").bind(groupId, userId),
-		// 3. 誰もいなくなったら解散（CASCADE で pins / tags なども消える）
-		// TODO: R2 のサムネ削除は別 issue
-		db
-			.prepare("DELETE FROM groups WHERE group_id = ?1 AND NOT EXISTS (SELECT 1 FROM members WHERE group_id = ?1)")
-			.bind(groupId),
-	]);
+	await db.batch(leaveStatements(db, groupId, c.get("user").user_id));
 
 	const g = await db.prepare("SELECT host_user_id FROM groups WHERE group_id = ?").bind(groupId).first<{ host_user_id: string }>();
 	return c.json({ dissolved: g === null, host_user_id: g?.host_user_id ?? null });
