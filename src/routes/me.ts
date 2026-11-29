@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { AppEnv, User } from "../types";
+import { isUniqueViolation } from "../validate";
 
 /**
  * /api/me — ログイン中の自分
@@ -50,10 +51,17 @@ me.post("/", async (c) => {
 		return c.json({ error: "already_registered" }, 409);
 	}
 
+	// 上の SELECT と INSERT の間に同じメールで登録されることがある（同時に 2 回 POST されたとき）。
+	// そのときは mail_address の UNIQUE 違反になるので、500 ではなく 409 にする
 	const userId = crypto.randomUUID();
-	await c.env.DB.prepare("INSERT INTO users (user_id, name, mail_address) VALUES (?, ?, ?)")
-		.bind(userId, name, email)
-		.run();
+	try {
+		await c.env.DB.prepare("INSERT INTO users (user_id, name, mail_address) VALUES (?, ?, ?)")
+			.bind(userId, name, email)
+			.run();
+	} catch (err) {
+		if (isUniqueViolation(err)) return c.json({ error: "already_registered" }, 409);
+		throw err;
+	}
 
 	const user = await findByEmail(c.env.DB, email);
 	return c.json(toResponse(user!), 201);
