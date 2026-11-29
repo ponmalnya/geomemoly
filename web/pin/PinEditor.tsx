@@ -17,7 +17,9 @@ import { useToast } from "../ui/Toast";
  *     - 送るのは canvas で描き直した画像（EXIF・位置情報は消える）
  */
 export type EditorStart =
-	| { mode: "create"; location?: LatLng; title?: string; pickPhoto?: boolean }
+	// file：「写真から」で先に選んだ写真（S③）。写真を選ぶ画面は、ボタンを押したその場で開く必要がある
+	// （スマホのブラウザは、押した操作の外から file input を開かせてくれないことがある）ので、呼ぶ側で選んでから渡す
+	| { mode: "create"; location?: LatLng; title?: string; file?: File }
 	| { mode: "edit"; pin: PinDetail };
 
 type Props = {
@@ -77,9 +79,9 @@ export function PinEditor({ group, tags, pins, start, initialView, reloadTags, o
 	const [dragOver, setDragOver] = useState(false);
 	const [saving, setSaving] = useState(false);
 
-	// 「写真から登録」で開いたときは、すぐ写真を選ぶ画面を出す
+	// 「写真から」で開いたときは、その写真を読む
 	useEffect(() => {
-		if (start.mode === "create" && start.pickPhoto) fileRef.current?.click();
+		if (start.mode === "create" && start.file) takePhoto(start.file);
 	}, []);
 
 	// 作った blob の URL は使い終わったら捨てる

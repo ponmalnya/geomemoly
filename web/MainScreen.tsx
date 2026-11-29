@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { api } from "./api/client";
 import type { Group, MyInvite, PinDetail as PinDetailType, PinSummary, Place } from "./api/types";
 import { useApp } from "./AppContext";
+import { BottomSheet } from "./main/BottomSheet";
 import { Carousel } from "./main/Carousel";
 import { PinDetail } from "./main/PinDetail";
 import { TagChips } from "./main/TagChips";
@@ -9,6 +10,7 @@ import { GroupSwitcher, MemberAvatars } from "./main/TopBarParts";
 import { useGroupData } from "./main/useGroupData";
 import { type LatLng, type MapHandle, MapView } from "./map/MapView";
 import { type EditorStart, PinEditor } from "./pin/PinEditor";
+import { MobileSearch } from "./search/MobileSearch";
 import { UnifiedSearch } from "./search/UnifiedSearch";
 import { AccountScreen } from "./settings/AccountScreen";
 import { CreateGroupForm } from "./settings/CreateGroupForm";
@@ -17,6 +19,8 @@ import { MyInvitesList } from "./settings/MyInvites";
 import { Overlay } from "./ui/Overlay";
 import { useToast } from "./ui/Toast";
 import { useLoad } from "./useLoad";
+import { useIsNarrow } from "./useMedia";
+import { Popover } from "./ui/Popover";
 
 /**
  * 上のバーから開く画面（招待・グループ設定、アカウント、自分宛ての招待）。
@@ -126,9 +130,14 @@ function NoGroupScreen({ reloadInvites }: { reloadInvites: () => void }) {
  *   地図の上：タグのチップ。地図に重なる詳細パネル
  *   下：カルーセル（前へ / 次へ）
  *   ピンの登録・編集（② / S③）は、この画面の上に重ねて開く（閉じたら地図の位置や選択がそのまま残る）
+ *
+ * S① スマホ（幅 767px 以下）
+ *   上：グループ名・統合検索（押すと S② 全画面検索）。地図の上にタグのチップ
+ *   下：ボトムシート（閉：カルーセルと選択中のピン名・「〜の詳細を見る」、開：詳細・「地図に戻る」）
+ *   「ピンを追加」の丸ボタン（FAB）は地図の右下。シートの高さが変わると一緒に動く
  */
 function MapScreen({ group }: { group: Group }) {
-	const { groups, switchGroup } = useApp();
+	const { groups, switchGroup, me } = useApp();
 	const chrome = useChrome();
 	const toast = useToast();
 	const data = useGroupData(group);
@@ -143,6 +152,11 @@ function MapScreen({ group }: { group: Group }) {
 	// ピンの登録・編集の画面（null なら閉じている）
 	const [editor, setEditor] = useState<EditorStart | null>(null);
 	const canEdit = group.me.can_edit;
+	const narrow = useIsNarrow();
+	// スマホの全画面検索（S②）
+	const [searchOpen, setSearchOpen] = useState(false);
+	// 「写真から」：押したその場で写真を選ばせて、選んだら登録画面を開く（S③）
+	const photoInput = useRef<HTMLInputElement>(null);
 
 	// 設定画面でタグ・ピン・メンバーを変えたら取り直す（詳細も）
 	const firstVersion = useRef(chrome.dataVersion);
@@ -193,7 +207,8 @@ function MapScreen({ group }: { group: Group }) {
 				pendingSelect.current = false;
 			}
 		}
-		selectPin(pin, { open: true });
+		setSearchOpen(false);
+		selectPin(pin, { open: !narrow });
 	}
 
 	function openEditor(start: EditorStart) {
@@ -210,9 +225,18 @@ function MapScreen({ group }: { group: Group }) {
 	}
 
 	function pickPlace(place: Place) {
+		setSearchOpen(false);
 		setDraft({ lat: place.latitude, lng: place.longitude, label: place.name });
 		mapRef.current?.flyTo({ lat: place.latitude, lng: place.longitude }, { zoom: 15 });
 	}
+
+	// スマホでシートを開け閉めしたら、地図が縮む・伸びるので、選択中のピンが見える位置に寄せ直す
+	const selected = selectedId ? byId(selectedId) : undefined;
+	useEffect(() => {
+		if (!narrow || !selected) return;
+		const t = window.setTimeout(() => mapRef.current?.flyTo({ lat: selected.latitude, lng: selected.longitude }), 250);
+		return () => window.clearTimeout(t);
+	}, [panelOpen, narrow]);
 
 	// Esc で詳細を閉じる
 	useEffect(() => {
@@ -230,58 +254,120 @@ function MapScreen({ group }: { group: Group }) {
 			? "まだピンがありません"
 			: "まだピンがありません（ピンを立てるには編集の権限が要ります）";
 
+	const groupMenu = (close: () => void) => (
+		<>
+			<hr />
+			<button
+				type="button"
+				className="menu-item"
+				onClick={() => {
+					close();
+					chrome.openSettings({ creating: true });
+				}}
+			>
+				＋ 新しいグループ
+			</button>
+			<button
+				type="button"
+				className="menu-item"
+				onClick={() => {
+					close();
+					chrome.openSettings();
+				}}
+			>
+				{narrow && group.me.can_invite ? "グループに招待・設定" : "グループの設定"}
+			</button>
+			{narrow && (
+				<button
+					type="button"
+					className="menu-item"
+					onClick={() => {
+						close();
+						chrome.openAccount();
+					}}
+				>
+					アカウント（{me.name}）
+				</button>
+			)}
+		</>
+	);
+
+	const detail = selectedId && (
+		<PinDetail
+			group={group}
+			pinId={selectedId}
+			reloadKey={detailKey}
+			onEdit={(pin) => openEditor({ mode: "edit", pin })}
+			onDeleted={() => {
+				setPanelOpen(false);
+				setSelectedId(null);
+				data.reloadPins();
+			}}
+			onGone={() => {
+				setPanelOpen(false);
+				setSelectedId(null);
+				data.reloadPins();
+			}}
+			footer={
+				narrow && (
+					<button type="button" onClick={() => setPanelOpen(false)}>
+						地図に戻る
+					</button>
+				)
+			}
+		/>
+	);
+
+	const carousel = (
+		<Carousel
+			pins={pins}
+			selectedId={selectedId}
+			emptyText={emptyText}
+			compact={narrow}
+			onSlide={(id) => {
+				const p = byId(id);
+				if (p) selectPin(p);
+			}}
+			onOpen={(id) => {
+				const p = byId(id);
+				if (p) selectPin(p, { open: true });
+			}}
+		/>
+	);
+
 	return (
-		<div className="app">
-			<header className="topbar">
-				<GroupSwitcher
-					groups={groups}
-					group={group}
-					onSwitch={switchGroup}
-					extra={(close) => (
+		<div className={narrow ? "app narrow" : "app"}>
+			{narrow ? (
+				<header className="topbar">
+					<GroupSwitcher groups={groups} group={group} onSwitch={switchGroup} extra={groupMenu} />
+					<button type="button" className="search-button" onClick={() => setSearchOpen(true)}>
+						<span aria-hidden>⌕</span> 登録した場所・地名を検索
+					</button>
+					<MyInvitesButton />
+				</header>
+			) : (
+				<header className="topbar">
+					<GroupSwitcher groups={groups} group={group} onSwitch={switchGroup} extra={groupMenu} />
+					<UnifiedSearch groupId={group.group_id} tags={tags} onPickPin={pickSearchedPin} onPickPlace={pickPlace} />
+					<div className="spacer" />
+					<MemberAvatars members={members} onClick={() => chrome.openSettings()} />
+					<MyInvitesButton />
+					<button type="button" onClick={() => chrome.openSettings()}>
+						{group.me.can_invite ? "グループに招待" : "グループの設定"}
+					</button>
+					{canEdit && (
 						<>
-							<hr />
-							<button
-								type="button"
-								className="menu-item"
-								onClick={() => {
-									close();
-									chrome.openSettings({ creating: true });
-								}}
-							>
-								＋ 新しいグループ
+							<button type="button" onClick={() => photoInput.current?.click()}>
+								写真から
 							</button>
-							<button
-								type="button"
-								className="menu-item"
-								onClick={() => {
-									close();
-									chrome.openSettings();
-								}}
-							>
-								グループの設定
+							<button type="button" className="primary" onClick={() => openEditor({ mode: "create" })}>
+								＋ ピンを追加
 							</button>
 						</>
 					)}
-				/>
-				<UnifiedSearch groupId={group.group_id} tags={tags} onPickPin={pickSearchedPin} onPickPlace={pickPlace} />
-				<div className="spacer" />
-				<MemberAvatars members={members} onClick={() => chrome.openSettings()} />
-				<MyInvitesButton />
-				<button type="button" onClick={() => chrome.openSettings()}>
-					{group.me.can_invite ? "グループに招待" : "グループの設定"}
-				</button>
-				{canEdit && (
-					<>
-						<button type="button" onClick={() => openEditor({ mode: "create", pickPhoto: true })}>
-							写真から
-						</button>
-						<button type="button" className="primary" onClick={() => openEditor({ mode: "create" })}>
-							＋ ピンを追加
-						</button>
-					</>
-				)}
-				<AccountButton />
-			</header>
+					<AccountButton />
+				</header>
+			)}
 			<div className="map-area">
 				<MapView
 					ref={mapRef}
@@ -289,7 +375,7 @@ function MapScreen({ group }: { group: Group }) {
 					selectedId={selectedId}
 					onSelectPin={(id) => {
 						const p = byId(id);
-						if (p) selectPin(p, { open: true });
+						if (p) selectPin(p, { open: !narrow });
 					}}
 					draft={draft}
 					onMapClick={canEdit ? (p) => setDraft({ ...p, label: undefined }) : undefined}
@@ -315,43 +401,88 @@ function MapScreen({ group }: { group: Group }) {
 				<div className="map-overlay-top">
 					<TagChips tags={tags} selected={tagIds} onChange={(ids) => data.setTagIds(ids)} />
 				</div>
-				{panelOpen && selectedId && (
+				{narrow && canEdit && !draft && (
+					<div className="fab-wrap">
+						<Popover label="＋" buttonClass="fab" ariaLabel="ピンを追加" align="right" up>
+							{(close) => (
+								<div className="menu">
+									<button
+										type="button"
+										className="menu-item"
+										onClick={() => {
+											close();
+											photoInput.current?.click();
+										}}
+									>
+										写真から登録
+									</button>
+									<button
+										type="button"
+										className="menu-item"
+										onClick={() => {
+											close();
+											openEditor({ mode: "create" });
+										}}
+									>
+										場所を選んで登録
+									</button>
+								</div>
+							)}
+						</Popover>
+					</div>
+				)}
+				{!narrow && panelOpen && selectedId && (
 					<aside className="detail-panel" aria-label="ピンの詳細">
 						<button type="button" className="icon close" aria-label="閉じる" onClick={() => setPanelOpen(false)}>
 							×
 						</button>
-						<PinDetail
-							group={group}
-							pinId={selectedId}
-							reloadKey={detailKey}
-							onEdit={(pin) => openEditor({ mode: "edit", pin })}
-							onDeleted={() => {
-								setPanelOpen(false);
-								setSelectedId(null);
-								data.reloadPins();
-							}}
-							onGone={() => {
-								setPanelOpen(false);
-								setSelectedId(null);
-								data.reloadPins();
-							}}
-						/>
+						{detail}
 					</aside>
 				)}
 			</div>
-			<Carousel
-				pins={pins}
-				selectedId={selectedId}
-				emptyText={emptyText}
-				onSlide={(id) => {
-					const p = byId(id);
-					if (p) selectPin(p);
-				}}
-				onOpen={(id) => {
-					const p = byId(id);
-					if (p) selectPin(p, { open: true });
+			{narrow ? (
+				<BottomSheet
+					expanded={panelOpen && Boolean(selectedId)}
+					onExpandedChange={setPanelOpen}
+					canExpand={Boolean(selectedId)}
+					collapsed={
+						<>
+							{carousel}
+							{selected && (
+								<div className="sheet-selected">
+									<strong>{selected.title}</strong>
+									<button type="button" className="link small" onClick={() => setPanelOpen(true)}>
+										{selected.title} の詳細を見る
+									</button>
+								</div>
+							)}
+						</>
+					}
+					expandedContent={detail}
+				/>
+			) : (
+				carousel
+			)}
+			<input
+				ref={photoInput}
+				type="file"
+				accept="image/jpeg,image/png,image/webp,image/*"
+				hidden
+				onChange={(e) => {
+					const file = e.target.files?.[0];
+					e.target.value = ""; // 同じ写真を選び直しても change が来るように
+					if (file) openEditor({ mode: "create", file });
 				}}
 			/>
+			{searchOpen && (
+				<MobileSearch
+					groupId={group.group_id}
+					tags={tags}
+					onClose={() => setSearchOpen(false)}
+					onPickPin={pickSearchedPin}
+					onPickPlace={pickPlace}
+				/>
+			)}
 			{editor && (
 				<PinEditor
 					group={group}
@@ -362,6 +493,7 @@ function MapScreen({ group }: { group: Group }) {
 					reloadTags={data.reloadTags}
 					onCancel={() => setEditor(null)}
 					onSaved={onSaved}
+					layout={narrow ? "narrow" : "wide"}
 				/>
 			)}
 		</div>
