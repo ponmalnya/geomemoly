@@ -684,7 +684,7 @@ button:focus-visible {
 .map-hint {
 	position: absolute;
 	left: 50%;
-	bottom: 12px;
+	bottom: 28px;
 	transform: translateX(-50%);
 	z-index: 500;
 	margin: 0;
@@ -872,4 +872,234 @@ details summary {
 }
 .create-group .field {
 	margin-bottom: 4px;
+}
+
+/* =========================================================
+   スマホ（S① / S② / S③）
+   ========================================================= */
+.popover.up {
+	top: auto;
+	bottom: calc(100% + 8px);
+}
+
+.app.narrow .topbar {
+	gap: 6px;
+	padding: 6px 8px;
+	padding-top: calc(6px + env(safe-area-inset-top));
+}
+.app.narrow .group-switcher {
+	max-width: 40vw;
+	padding: 6px 8px;
+}
+.search-button {
+	flex: 1;
+	min-width: 0;
+	text-align: left;
+	border-radius: 999px;
+	background: var(--bg-soft);
+	color: var(--muted);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.app.narrow .map-overlay-top {
+	left: 52px;
+	right: 8px;
+	top: 8px;
+}
+
+/* FAB（ピンを追加）。地図の右下にあり、シートの高さが変わると地図ごと動く */
+.fab-wrap {
+	position: absolute;
+	right: 14px;
+	bottom: 28px;
+	z-index: 700;
+}
+.fab {
+	width: 56px;
+	height: 56px;
+	border-radius: 50%;
+	background: var(--accent);
+	border-color: var(--accent);
+	color: #fff;
+	font-size: 28px;
+	line-height: 1;
+	box-shadow: var(--shadow);
+	padding: 0;
+}
+.app.narrow .draft-card {
+	bottom: 24px;
+	left: 8px;
+	right: 8px;
+	transform: none;
+	flex-wrap: wrap;
+}
+
+/* ボトムシート（地図の下に並べる） */
+.sheet {
+	flex: none;
+	background: var(--bg);
+	border-top: 1px solid var(--line);
+	border-radius: 14px 14px 0 0;
+	box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.1);
+
+	position: relative;
+	z-index: 800;
+	display: flex;
+	flex-direction: column;
+	max-height: 62vh;
+	padding-bottom: env(safe-area-inset-bottom);
+}
+.sheet-handle {
+	border: none;
+	background: none;
+	min-height: 0;
+	padding: 8px 0 4px;
+	width: 100%;
+	display: flex;
+	justify-content: center;
+	touch-action: none;
+	flex: none;
+}
+.sheet-handle span {
+	width: 40px;
+	height: 5px;
+	border-radius: 3px;
+	background: var(--line);
+}
+.sheet-body {
+	overflow: auto;
+	min-height: 0;
+}
+.sheet.expanded .sheet-body {
+	padding: 0 16px 16px;
+}
+.sheet .carousel {
+	border-top: none;
+	padding-top: 0;
+}
+.carousel.compact .pin-card {
+	width: 116px;
+}
+.carousel.compact .carousel-strip {
+	padding: 2px calc(50% - 58px);
+}
+.carousel.compact .pin-card img,
+.carousel.compact .pin-card .noimg {
+	height: 64px;
+}
+.sheet-selected {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	padding: 0 12px 10px;
+	min-width: 0;
+}
+.sheet-selected strong {
+	flex: none;
+	max-width: 45%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.sheet-selected .link {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* S② 検索・全画面 */
+.mobile-search {
+	position: fixed;
+	inset: 0;
+	z-index: 3200;
+	background: var(--bg);
+	display: flex;
+	flex-direction: column;
+}
+.mobile-search-head {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	padding: 8px;
+	padding-top: calc(8px + env(safe-area-inset-top));
+	border-bottom: 1px solid var(--line);
+}
+.mobile-search-head input {
+	flex: 1;
+	min-width: 0;
+	border-radius: 999px;
+	background: var(--bg-soft);
+	font-size: 16px; /* 16px 未満だと iOS が入力時に拡大する */
+}
+.mobile-search-body {
+	flex: 1;
+	overflow: auto;
+	padding: 8px 4px;
+}
+.recent {
+	padding: 4px 8px;
+}
+
+/* S③ ピン登録（スマホ）：地図を上に小さく、入力欄は下でスクロール */
+.editor.narrow .editor-body {
+	flex-direction: column;
+	overflow: auto;
+}
+.editor.narrow .editor-map {
+	position: relative;
+	height: 34vh;
+	flex: none;
+}
+.editor.narrow .editor-form {
+	padding: 12px 16px 32px;
+}
+.editor.narrow .editor-head {
+	padding-top: calc(8px + env(safe-area-inset-top));
+}
+
+@media (max-width: 767px) {
+	input,
+	select,
+	textarea {
+		font-size: 16px; /* iOS の入力時の拡大を防ぐ */
+	}
+	.overlay {
+		padding: 0;
+	}
+	.overlay-box,
+	.overlay-box.wide {
+		width: 100%;
+		max-height: none;
+		min-height: 100%;
+		border-radius: 0;
+	}
+	.overlay-head {
+		padding-top: calc(12px + env(safe-area-inset-top));
+		position: sticky;
+		top: 0;
+		background: var(--bg);
+		z-index: 1;
+	}
+	.settings {
+		flex-direction: column;
+		gap: 8px;
+	}
+	.settings-groups {
+		width: 100%;
+		position: static;
+	}
+	.settings-groups ul {
+		display: flex;
+		gap: 6px;
+		overflow-x: auto;
+	}
+	.settings-groups .menu-item {
+		width: auto;
+		white-space: nowrap;
+		border: 1px solid var(--line);
+	}
+	.map-hint {
+		font-size: 11px;
+	}
 }
