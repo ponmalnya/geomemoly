@@ -10,6 +10,8 @@ type Pin = {
 	visit_date: string | null;
 	description: string | null;
 	created_by: { user_id: string | null; name: string; status: string };
+	update_date: string | null;
+	updated_by: { user_id: string | null; name: string; status: string } | null;
 	tags: { tag_id: string; tag_name: string }[];
 };
 
@@ -224,6 +226,78 @@ describe("ピン編集", () => {
 
 		expect((await api(host.email, "PATCH", `/api/groups/${g}/pins/${pin.pin_id}`, { latitude: 100 })).status).toBe(400);
 		expect((await api(host.email, "PATCH", `/api/groups/${g}/pins/${crypto.randomUUID()}`, { title: "x" })).status).toBe(404);
+	});
+});
+
+describe("最終更新者・更新日時", () => {
+	const detail = async (email: string, g: string, pinId: string) =>
+		(await api(email, "GET", `/api/groups/${g}/pins/${pinId}`)).json<Pin>();
+
+	it("作っただけなら updated_by / update_date は null（「不明ユーザー」にならない）", async () => {
+		const { host, viewer, g } = await setup();
+		const pin = await createPin(host.email, g);
+		expect(pin).toMatchObject({ updated_by: null, update_date: null });
+		expect(await detail(viewer.email, g, pin.pin_id)).toMatchObject({ updated_by: null, update_date: null });
+	});
+
+	it("PATCH すると更新者が自分になり、更新日時が入る", async () => {
+		const { host, editor, g } = await setup();
+		const pin = await createPin(host.email, g);
+		const before = new Date().toISOString();
+		const res = await api(editor.email, "PATCH", `/api/groups/${g}/pins/${pin.pin_id}`, { title: "x" });
+		const body = await res.json<Pin>();
+		expect(body.updated_by).toEqual({ user_id: editor.user_id, name: "editor", status: "member" });
+		expect(body.created_by.user_id).toBe(host.user_id);
+		expect(body.update_date! >= before).toBe(true);
+	});
+
+	it("タグを付け替えても更新者・更新日時が変わる", async () => {
+		const { host, editor, g } = await setup();
+		const pin = await createPin(host.email, g);
+		const res = await api(editor.email, "PUT", `/api/groups/${g}/pins/${pin.pin_id}/tags`, { tag_ids: [] });
+		const body = await res.json<Pin>();
+		expect(body.updated_by).toEqual({ user_id: editor.user_id, name: "editor", status: "member" });
+		expect(body.update_date).not.toBeNull();
+	});
+
+	it("失敗した PATCH / PUT tags では変わらない", async () => {
+		const { host, editor, g } = await setup();
+		const pin = await createPin(host.email, g);
+		await api(editor.email, "PATCH", `/api/groups/${g}/pins/${pin.pin_id}`, { latitude: 100 });
+		await api(editor.email, "PUT", `/api/groups/${g}/pins/${pin.pin_id}/tags`, { tag_ids: [crypto.randomUUID()] });
+		expect(await detail(host.email, g, pin.pin_id)).toMatchObject({ updated_by: null, update_date: null });
+	});
+
+	it("削除・復元では変わらない", async () => {
+		const { host, deleter, g } = await setup();
+		const pin = await createPin(host.email, g);
+		await api(deleter.email, "DELETE", `/api/groups/${g}/pins/${pin.pin_id}`);
+		const restored = await api(deleter.email, "POST", `/api/groups/${g}/pins/${pin.pin_id}/restore`);
+		expect(await restored.json()).toMatchObject({ updated_by: null, update_date: null });
+	});
+
+	it("更新者がグループを抜けたら「不明ユーザー」、退会済みユーザーなら「退会済みユーザー」", async () => {
+		const { host, editor, viewer, g } = await setup();
+		const pin = await createPin(host.email, g);
+		await api(editor.email, "PATCH", `/api/groups/${g}/pins/${pin.pin_id}`, { title: "x" });
+		await api(editor.email, "POST", `/api/groups/${g}/leave`);
+		expect((await detail(viewer.email, g, pin.pin_id)).updated_by).toEqual({
+			user_id: null,
+			name: "不明ユーザー",
+			status: "unknown",
+		});
+
+		// 退会 API（#7）はまだないので、付け替えを直接やる
+		await env.DB.prepare("UPDATE pins SET updated_by = '00000000-0000-0000-0000-000000000000' WHERE pin_id = ?")
+			.bind(pin.pin_id)
+			.run();
+		expect((await detail(viewer.email, g, pin.pin_id)).updated_by).toEqual({
+			user_id: null,
+			name: "退会済みユーザー",
+			status: "deleted_user",
+		});
+		// 作成者のほうはメンバーのまま
+		expect((await detail(viewer.email, g, pin.pin_id)).created_by.status).toBe("member");
 	});
 });
 

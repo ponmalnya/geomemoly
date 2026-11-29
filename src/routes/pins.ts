@@ -37,14 +37,29 @@ type PinDetailRow = PinRow & {
 	user_name: string;
 	is_deleted_user: number;
 	is_member: number;
+	update_date: string | null;
+	// 最終更新者。未更新なら updated_by 以下が全部 NULL（LEFT JOIN）
+	updated_by: string | null;
+	updater_name: string | null;
+	updater_is_deleted_user: number | null;
+	updater_is_member: number | null;
 };
 type TagRow = { pin_id: string; tag_id: string; tag_name: string };
 
-// 作成者の表示。退会した人 → 退会済みユーザー、グループを抜けた人 → 不明ユーザー（どちらも user_id は出さない）
-function createdBy(row: PinDetailRow) {
-	if (row.is_deleted_user === 1) return { user_id: null, name: DELETED_USER_NAME, status: "deleted_user" as const };
-	if (row.is_member !== 1) return { user_id: null, name: UNKNOWN_USER_NAME, status: "unknown" as const };
-	return { user_id: row.user_id, name: row.user_name, status: "member" as const };
+// 作成者・更新者の表示。退会した人 → 退会済みユーザー、グループを抜けた人 → 不明ユーザー（どちらも user_id は出さない）
+function userLabel(userId: string, name: string, isDeletedUser: number, isMember: number) {
+	if (isDeletedUser === 1) return { user_id: null, name: DELETED_USER_NAME, status: "deleted_user" as const };
+	if (isMember !== 1) return { user_id: null, name: UNKNOWN_USER_NAME, status: "unknown" as const };
+	return { user_id: userId, name, status: "member" as const };
+}
+
+const createdBy = (row: PinDetailRow) => userLabel(row.user_id, row.user_name, row.is_deleted_user, row.is_member);
+
+// 更新者は NULL を先に見る（HANDOFF §6）。NULL のまま userLabel に通すと
+// is_member が 1 でないので「不明ユーザー」と出てしまう。順番は NULL → 退会済み → 不明 → メンバー
+function updatedBy(row: PinDetailRow) {
+	if (row.updated_by === null) return null;
+	return userLabel(row.updated_by, row.updater_name!, row.updater_is_deleted_user!, row.updater_is_member!);
 }
 
 const tagOf = (t: TagRow) => ({ tag_id: t.tag_id, tag_name: t.tag_name });
@@ -56,8 +71,13 @@ async function findPinDetail(db: D1Database, groupId: string, pinId: string) {
 			.prepare(
 				`SELECT p.pin_id, p.title, p.latitude, p.longitude, p.visit_date, p.description, p.create_date,
 				        p.user_id, u.name AS user_name, u.is_deleted_user,
-				        EXISTS (SELECT 1 FROM members m WHERE m.group_id = p.group_id AND m.user_id = p.user_id) AS is_member
-				   FROM pins p JOIN users u ON u.user_id = p.user_id
+				        EXISTS (SELECT 1 FROM members m WHERE m.group_id = p.group_id AND m.user_id = p.user_id) AS is_member,
+				        p.update_date, p.updated_by, uu.name AS updater_name, uu.is_deleted_user AS updater_is_deleted_user,
+				        EXISTS (SELECT 1 FROM members m WHERE m.group_id = p.group_id AND m.user_id = p.updated_by) AS updater_is_member
+				   FROM pins p
+				   JOIN users u ON u.user_id = p.user_id
+				   -- updated_by は NULL（未更新）があるので LEFT JOIN。普通の JOIN だと未更新のピンが消える
+				   LEFT JOIN users uu ON uu.user_id = p.updated_by
 				  WHERE p.group_id = ? AND p.pin_id = ? AND p.delete_date IS NULL`,
 			)
 			.bind(groupId, pinId),
@@ -79,6 +99,8 @@ async function findPinDetail(db: D1Database, groupId: string, pinId: string) {
 		description: row.description,
 		create_date: row.create_date,
 		created_by: createdBy(row),
+		update_date: row.update_date,
+		updated_by: updatedBy(row),
 		tags: (tagRes.results as TagRow[]).map(tagOf),
 	};
 }
@@ -214,7 +236,10 @@ pins.get("/:pinId", async (c) => {
 	return c.json(pin);
 });
 
-// 編集（編集権限）。送った項目だけ変える。visit_date / description は null で消せる
+// 最終更新者・更新日時を入れる SET 句の中身（PATCH / PUT tags で使う。削除・復元では使わない）
+const touch = (userId: string) => ({ sql: "updated_by = ?, update_date = ?", params: [userId, new Date().toISOString()] });
+
+// 編集（編集権限）。送った項目だけ変える。visit_date / description は null で消せる。最終更新者も自分にする
 pins.patch("/:pinId", requirePermission("edit"), async (c) => {
 	const fields = parsePinFields(await readJson(c.req), "update");
 	if (!fields.ok) return c.json({ error: fields.error }, 400);
@@ -224,16 +249,17 @@ pins.patch("/:pinId", requirePermission("edit"), async (c) => {
 	// 列名は PinFields のキー（parsePinFields が作ったもの）だけなので、SQL に埋め込んでも安全
 	const entries = Object.entries(fields.value) as [keyof PinFields, unknown][];
 	const set = entries.map(([k]) => `${k} = ?`).join(", ");
+	const t = touch(c.get("user").user_id);
 	const result = await c.env.DB.prepare(
-		`UPDATE pins SET ${set} WHERE group_id = ? AND pin_id = ? AND delete_date IS NULL`,
+		`UPDATE pins SET ${set}, ${t.sql} WHERE group_id = ? AND pin_id = ? AND delete_date IS NULL`,
 	)
-		.bind(...entries.map(([, v]) => v), groupId, pinId)
+		.bind(...entries.map(([, v]) => v), ...t.params, groupId, pinId)
 		.run();
 	if (result.meta.changes === 0) return c.json({ error: "pin_not_found" }, 404);
 	return c.json(await findPinDetail(c.env.DB, groupId, pinId));
 });
 
-// タグの付け替え（編集権限）。送った tag_ids で丸ごと置き換える（[] なら全部外す）
+// タグの付け替え（編集権限）。送った tag_ids で丸ごと置き換える（[] なら全部外す）。最終更新者も自分にする
 pins.put("/:pinId/tags", requirePermission("edit"), async (c) => {
 	const body = await readJson(c.req);
 	if (body?.tag_ids === undefined) return c.json({ error: "invalid_tag_ids" }, 400);
@@ -250,9 +276,11 @@ pins.put("/:pinId/tags", requirePermission("edit"), async (c) => {
 	if (!pin) return c.json({ error: "pin_not_found" }, 404);
 	if (!(await allTagsInGroup(db, groupId, tagIds.value))) return c.json({ error: "invalid_tag_ids" }, 400);
 
+	const t = touch(c.get("user").user_id);
 	await db.batch([
 		db.prepare("DELETE FROM pin_tags WHERE pin_id = ?").bind(pinId),
 		insertPinTags(db, groupId, pinId, tagIds.value),
+		db.prepare(`UPDATE pins SET ${t.sql} WHERE group_id = ? AND pin_id = ?`).bind(...t.params, groupId, pinId),
 	]);
 	return c.json(await findPinDetail(db, groupId, pinId));
 });
