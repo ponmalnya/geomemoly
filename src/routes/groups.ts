@@ -3,6 +3,7 @@ import { requireHost, requireMember, requirePermission, requireUser } from "../g
 import { TAG_TEMPLATE } from "../tag-template";
 import type { AppEnv } from "../types";
 import { parseText, readJson } from "../validate";
+import { invites } from "./invites";
 import { members } from "./members";
 import { pins } from "./pins";
 import { tags } from "./tags";
@@ -130,3 +131,4 @@ groups.delete("/:groupId", requireHost, async (c) => {
 groups.route("/:groupId", members);
 groups.route("/:groupId/tags", tags);
 groups.route("/:groupId/pins", pins);
+groups.route("/:groupId/invites", invites);
