@@ -1,0 +1,55 @@
+import { askRegistration, openAccount, renderAccountButton } from "./account.js";
+import { api } from "./api.js";
+import { $, closeModal, toast } from "./dom.js";
+import { openCreateGroup, renderGroupBar } from "./groups.js";
+import { groupChangeListeners, hooks, loadCurrentGroupId, saveCurrentGroupId, state } from "./state.js";
+
+/**
+ * 起動の流れ
+ *   1. GET /api/me。404 なら表示名の入力画面を出して、登録が済むまで待つ
+ *   2. GET /api/groups。localStorage に覚えているグループがあればそこ、なければ先頭のグループを開く
+ *   3. グループが変わるたびに groupChangeListeners（地図・タグなど）を呼ぶ
+ */
+
+async function reloadGroups(preferGroupId) {
+	const { groups } = await api("GET", "/api/groups");
+	state.groups = groups;
+	const wanted = preferGroupId ?? state.group?.group_id ?? loadCurrentGroupId();
+	await setGroup(groups.find((g) => g.group_id === wanted) ?? groups[0] ?? null);
+}
+
+async function setGroup(group) {
+	state.group = group;
+	saveCurrentGroupId(group?.group_id ?? null);
+	renderGroupBar();
+	$("#no-group").hidden = group !== null;
+	document.body.classList.toggle("has-group", group !== null);
+	for (const listener of groupChangeListeners) await listener(group);
+}
+
+hooks.reloadGroups = reloadGroups;
+hooks.switchGroup = (groupId) => setGroup(state.groups.find((g) => g.group_id === groupId) ?? null);
+
+async function boot() {
+	$("#modal-close").addEventListener("click", closeModal);
+	$("#account-btn").addEventListener("click", openAccount);
+	$("#no-group-create").addEventListener("click", openCreateGroup);
+
+	try {
+		state.me = await api("GET", "/api/me");
+	} catch (err) {
+		if (err.code !== "not_registered") throw err;
+		await askRegistration();
+	}
+	renderAccountButton();
+	await reloadGroups();
+}
+
+// 外されたグループを開いていたときなど、どこかで group_not_found が出たら一覧を取り直す
+window.addEventListener("unhandledrejection", (e) => {
+	const err = e.reason;
+	toast(err?.message ?? String(err));
+	if (err?.code === "group_not_found") reloadGroups();
+});
+
+boot();

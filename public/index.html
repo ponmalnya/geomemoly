@@ -4,8 +4,33 @@
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<title>geomemoly</title>
+	<link rel="icon" href="data:,">
+	<link rel="stylesheet" href="/style.css">
+	<script type="module" src="/js/app.js"></script>
 </head>
 <body>
-	<p>geomemoly</p>
+	<header id="topbar">
+		<strong class="brand">geomemoly</strong>
+		<div id="group-bar"></div>
+		<div class="spacer"></div>
+		<button id="account-btn" title="アカウント"></button>
+	</header>
+
+	<main id="main">
+		<section id="no-group" hidden>
+			<p>まだどのグループにも入っていません。</p>
+			<p>グループを作るか、招待してもらってください。</p>
+			<button id="no-group-create" class="primary">グループを作る</button>
+		</section>
+	</main>
+
+	<dialog id="modal">
+		<div class="modal-head">
+			<h2 id="modal-title"></h2>
+			<button id="modal-close" aria-label="閉じる">×</button>
+		</div>
+		<div id="modal-body"></div>
+	</dialog>
+	<div id="toast" role="status" popover="manual"></div>
 </body>
 </html>
