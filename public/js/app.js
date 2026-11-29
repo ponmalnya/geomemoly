@@ -5,6 +5,7 @@ import { $, closeModal, toast } from "./dom.js";
 import { openCreateGroup, renderGroupBar } from "./groups.js";
 import { clearProposal, initMap, refreshMapSize } from "./map.js";
 import { openDeletedPins, openPin, openPinForm, reloadPins, reloadTags } from "./pins.js";
+import { openTagManager, renderTagFilter, searchPins } from "./tags.js";
 import { groupChangeListeners, hooks, loadCurrentGroupId, saveCurrentGroupId, state } from "./state.js";
 
 /**
@@ -42,10 +43,12 @@ groupChangeListeners.push(async (group) => {
 	state.filter = { tagIds: [], q: "" };
 	state.tags = [];
 	state.pins = [];
+	$("#search-q").value = "";
 	if (!group) return;
 	refreshMapSize();
 	$("#deleted-btn").hidden = !group.me.can_delete;
 	await reloadTags();
+	renderTagFilter();
 	await reloadPins({ fit: true });
 });
 
@@ -54,6 +57,11 @@ async function boot() {
 	$("#account-btn").addEventListener("click", openAccount);
 	$("#no-group-create").addEventListener("click", openCreateGroup);
 	$("#deleted-btn").addEventListener("click", openDeletedPins);
+	$("#tags-btn").addEventListener("click", openTagManager);
+	$("#search-form").addEventListener("submit", (e) => {
+		e.preventDefault();
+		searchPins($("#search-q").value);
+	});
 	initMap();
 	initCarousel();
 

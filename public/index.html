@@ -19,9 +19,17 @@
 	</header>
 
 	<div id="toolbar">
-		<span id="pin-count" class="muted"></span>
-		<div class="spacer"></div>
-		<button id="deleted-btn" hidden>削除済み</button>
+		<form id="search-form" class="row">
+			<input id="search-q" type="search" maxlength="100" placeholder="登録した場所を探す（名前・メモ）" aria-label="検索">
+			<button type="submit">検索</button>
+		</form>
+		<div id="tag-filter" aria-label="タグで絞り込み"></div>
+		<div class="row toolbar-bottom">
+			<span id="pin-count" class="muted"></span>
+			<div class="spacer"></div>
+			<button id="tags-btn">タグ</button>
+			<button id="deleted-btn" hidden>削除済み</button>
+		</div>
 	</div>
 
 	<main id="main">
