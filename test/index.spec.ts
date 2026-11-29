@@ -49,6 +49,31 @@ describe("スキーマ", () => {
 		await expect(env.DB.prepare("DELETE FROM users WHERE user_id = ?").bind(userId).run()).rejects.toThrow();
 	});
 
+	it("pins の updated_by / update_date は作るときは NULL。updated_by が残っているユーザーは消せない", async () => {
+		const creator = crypto.randomUUID();
+		const updater = crypto.randomUUID();
+		const groupId = crypto.randomUUID();
+		const pinId = crypto.randomUUID();
+		await env.DB.batch([
+			env.DB.prepare("INSERT INTO users (user_id, name, mail_address) VALUES (?, 'a', ?)").bind(creator, uniqueEmail()),
+			env.DB.prepare("INSERT INTO users (user_id, name, mail_address) VALUES (?, 'b', ?)").bind(updater, uniqueEmail()),
+			env.DB.prepare("INSERT INTO groups (group_id, group_name, host_user_id) VALUES (?, 'g', ?)").bind(groupId, creator),
+			env.DB.prepare(
+				"INSERT INTO pins (pin_id, group_id, user_id, title, latitude, longitude) VALUES (?, ?, ?, 'p', 35.0, 139.0)",
+			).bind(pinId, groupId, creator),
+		]);
+		const row = await env.DB.prepare("SELECT updated_by, update_date FROM pins WHERE pin_id = ?").bind(pinId).first();
+		expect(row).toEqual({ updated_by: null, update_date: null });
+
+		// 存在しないユーザーは入れられない（FK）
+		await expect(
+			env.DB.prepare("UPDATE pins SET updated_by = ? WHERE pin_id = ?").bind(crypto.randomUUID(), pinId).run(),
+		).rejects.toThrow();
+
+		await env.DB.prepare("UPDATE pins SET updated_by = ? WHERE pin_id = ?").bind(updater, pinId).run();
+		await expect(env.DB.prepare("DELETE FROM users WHERE user_id = ?").bind(updater).run()).rejects.toThrow();
+	});
+
 	it("グループを消すと pins / tags / members / pin_tags も消える（解散）", async () => {
 		const userId = crypto.randomUUID();
 		const groupId = crypto.randomUUID();
