@@ -1,5 +1,5 @@
 import { askRegistration, openAccount, renderAccountButton } from "./account.js";
-import { api } from "./api.js";
+import { api, setOnGroupGone } from "./api.js";
 import { initCarousel } from "./carousel.js";
 import { $, closeModal, toast } from "./dom.js";
 import { searchPlace } from "./geocode.js";
@@ -105,10 +105,12 @@ async function boot() {
 }
 
 // 外されたグループを開いていたときなど、どこかで group_not_found が出たら一覧を取り直す
-window.addEventListener("unhandledrejection", (e) => {
-	const err = e.reason;
-	toast(err?.message ?? String(err));
-	if (err?.code === "group_not_found") reloadGroups();
+setOnGroupGone(() => {
+	closeModal();
+	reloadGroups().catch((err) => toast(err.message));
 });
+
+// どこでも拾っていないエラーは画面に出す
+window.addEventListener("unhandledrejection", (e) => toast(e.reason?.message ?? String(e.reason)));
 
 boot();

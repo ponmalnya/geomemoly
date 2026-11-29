@@ -63,9 +63,16 @@ export async function api(method, path, body) {
 	}
 	const res = await fetch(path, init);
 	const data = res.status === 204 ? null : await res.json().catch(() => null);
-	if (!res.ok) throw new ApiError(res.status, data?.error, data);
+	if (!res.ok) {
+		// 開いているグループから外された・解散されたとき。どの画面で起きても一覧を取り直す（app.js が入れる）
+		if (data?.error === "group_not_found") onGroupGone();
+		throw new ApiError(res.status, data?.error, data);
+	}
 	return data;
 }
+
+let onGroupGone = () => {};
+export const setOnGroupGone = (fn) => (onGroupGone = fn);
 
 // グループの中の URL を作る（groupPath(id, "pins", pinId) → /api/groups/<id>/pins/<pinId>）
 export const groupPath = (groupId, ...rest) =>
