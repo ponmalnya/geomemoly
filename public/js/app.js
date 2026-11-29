@@ -4,7 +4,8 @@ import { initCarousel } from "./carousel.js";
 import { $, closeModal, toast } from "./dom.js";
 import { searchPlace } from "./geocode.js";
 import { openCreateGroup, renderGroupBar } from "./groups.js";
-import { clearProposal, initMap, refreshMapSize } from "./map.js";
+import { clearProposal, flyTo, initMap, proposeLocation, refreshMapSize } from "./map.js";
+import { readExif } from "./photo.js";
 import { openDeletedPins, openPin, openPinForm, reloadPins, reloadTags } from "./pins.js";
 import { openTagManager, renderTagFilter, searchPins } from "./tags.js";
 import { groupChangeListeners, hooks, loadCurrentGroupId, saveCurrentGroupId, state } from "./state.js";
@@ -48,10 +49,29 @@ groupChangeListeners.push(async (group) => {
 	if (!group) return;
 	refreshMapSize();
 	$("#deleted-btn").hidden = !group.me.can_delete;
+	$("#photo-btn").hidden = !group.me.can_edit;
 	await reloadTags();
 	renderTagFilter();
 	await reloadPins({ fit: true });
 });
+
+/**
+ * 「写真から」：写真の GPS を場所の候補として地図に出す → 吹き出しで確認してからピンの入力画面へ
+ * （入力画面でも撮影日時を候補に出し、写真はサムネに入る）。GPS がなければ地図をタップしてもらう
+ */
+async function pinFromPhoto() {
+	const input = $("#photo-input");
+	const file = input.files[0];
+	input.value = ""; // 同じ写真を選び直しても change が来るように
+	if (!file) return;
+	const { gps } = await readExif(file);
+	if (!gps) {
+		toast("この写真には位置情報がありません。地図をタップしてピンを立て、入力画面で写真を選んでください");
+		return;
+	}
+	flyTo(gps.lat, gps.lng);
+	proposeLocation(gps.lat, gps.lng, { label: "写真の撮影場所", file });
+}
 
 async function boot() {
 	$("#modal-close").addEventListener("click", closeModal);
@@ -59,6 +79,8 @@ async function boot() {
 	$("#no-group-create").addEventListener("click", openCreateGroup);
 	$("#deleted-btn").addEventListener("click", openDeletedPins);
 	$("#tags-btn").addEventListener("click", openTagManager);
+	$("#photo-btn").addEventListener("click", () => $("#photo-input").click());
+	$("#photo-input").addEventListener("change", pinFromPhoto);
 	$("#search-form").addEventListener("submit", (e) => {
 		e.preventDefault();
 		const q = $("#search-q").value;

@@ -2,6 +2,7 @@ import { api, groupPath } from "./api.js";
 import { renderCarousel, scrollToPin } from "./carousel.js";
 import { closeModal, formatDateTime, h, openModal, toast, visitText } from "./dom.js";
 import { renderMarkers } from "./map.js";
+import { readExif, toUploadImage } from "./photo.js";
 import { hooks, state } from "./state.js";
 
 /**
@@ -76,8 +77,11 @@ export async function openPin(pinId) {
 
 /**
  * 入力画面（作成・編集共通）
- *   作成：{ mode: "create", lat, lng, title? }   編集：{ mode: "edit", pin }
- *   title は地名検索から来たときの名前の候補
+ *   作成：{ mode: "create", lat, lng, title?, file? }   編集：{ mode: "edit", pin }
+ *   title は地名検索から来たときの名前の候補、file は「写真から」で選んだ写真（サムネに入れる）
+ *
+ * サムネ：写真を選ぶと、EXIF から撮影日時（と、作成なら撮影場所）を読んで「候補」として出す。
+ * 候補はボタンを押したときだけ入力欄に入る（勝手には入れない）。送るのは canvas で描き直した画像（EXIF なし）
  * 名前・日付・時刻・タグ・メモ
  */
 export function openPinForm(opts) {
@@ -86,6 +90,80 @@ export function openPinForm(opts) {
 	const date = h("input", { type: "date", value: pin?.visit_date ?? "" });
 	const time = h("input", { type: "time", step: 60, value: pin?.visit_time ?? "" });
 	const description = h("textarea", { rows: 4, maxlength: 1000 }, pin?.description ?? "");
+
+	// 場所（作成のときだけ。写真の撮影場所の候補で変えられる）
+	let place = pin ? null : { lat: opts.lat, lng: opts.lng };
+	const placeText = h("p", { class: "muted" }, place ? `場所：${place.lat.toFixed(5)}, ${place.lng.toFixed(5)}` : "");
+
+	// サムネ
+	let upload = null; // 送る画像（描き直したもの）。null なら変えない
+	const preview = h("img", { class: "preview", alt: "", src: pin?.thumbnail_url ?? null, hidden: !pin?.thumbnail_url });
+	const removeBox = pin?.thumbnail_url
+		? h("input", { type: "checkbox", onchange: () => (preview.hidden = removeBox.checked && !upload) })
+		: null;
+	const candidates = h("div", { class: "candidates" });
+	const fileInput = h("input", {
+		type: "file",
+		accept: "image/jpeg,image/png,image/webp,image/*",
+		onchange: () => fileInput.files[0] && usePhoto(fileInput.files[0]),
+	});
+
+	const candidate = (text, label, apply) => {
+		const row = h(
+			"div",
+			{ class: "candidate" },
+			h("span", {}, text),
+			h(
+				"button",
+				{
+					type: "button",
+					class: "small",
+					onclick: () => {
+						apply();
+						row.remove();
+					},
+				},
+				label,
+			),
+		);
+		return row;
+	};
+
+	async function usePhoto(file) {
+		candidates.replaceChildren(h("span", { class: "muted" }, "写真を読み込み中…"));
+		try {
+			const exif = await readExif(file); // 描き直す前の元の写真から読む
+			upload = await toUploadImage(file);
+			preview.src = URL.createObjectURL(upload);
+			preview.hidden = false;
+			if (removeBox) removeBox.checked = false;
+			const items = [];
+			const t = exif.taken;
+			if (t && (t.date !== date.value || t.time !== time.value)) {
+				items.push(
+					candidate(`写真の撮影日時：${t.date} ${t.time}`, "訪問日・時刻にする", () => {
+						date.value = t.date;
+						time.value = t.time;
+					}),
+				);
+			}
+			const g = exif.gps;
+			if (place && g && (g.lat !== place.lat || g.lng !== place.lng)) {
+				items.push(
+					candidate(`写真の撮影場所：${g.lat.toFixed(5)}, ${g.lng.toFixed(5)}`, "この場所にする", () => {
+						place = { lat: g.lat, lng: g.lng };
+						placeText.textContent = `場所：${g.lat.toFixed(5)}, ${g.lng.toFixed(5)}（写真の撮影場所）`;
+					}),
+				);
+			}
+			candidates.replaceChildren(...items);
+		} catch (err) {
+			upload = null;
+			fileInput.value = "";
+			candidates.replaceChildren();
+			toast(err.message);
+		}
+	}
 	const checked = new Set((pin?.tags ?? []).map((t) => t.tag_id));
 	const tagBoxes = state.tags.map((t) => ({
 		tag: t,
@@ -109,9 +187,17 @@ export function openPinForm(opts) {
 						visit_time: time.value || null,
 						description: description.value,
 					};
-					pin ? await updatePin(pin, fields, tagIds) : await createPin(opts, fields, tagIds);
+					const saved = pin ? await updatePin(pin, fields, tagIds) : await createPin(place, fields, tagIds);
+					// サムネはピンを保存したあとで別に送る。失敗してもピンは保存済みなので、そう伝えて閉じる
+					let message = pin ? "保存しました" : "ピンを立てました";
+					try {
+						if (upload) await api("PUT", pinsPath(saved.pin_id, "thumbnail"), upload);
+						else if (removeBox?.checked) await api("DELETE", pinsPath(saved.pin_id, "thumbnail"));
+					} catch (err) {
+						message += `。ただしサムネは変えられませんでした：${err.message}`;
+					}
 					closeModal();
-					toast(pin ? "保存しました" : "ピンを立てました");
+					toast(message);
 					await reloadPins();
 				} catch (err) {
 					toast(err.message);
@@ -131,14 +217,26 @@ export function openPinForm(opts) {
 				: h("span", { class: "muted" }, "タグがありません"),
 		),
 		h("label", {}, "メモ（1000 文字まで）", description),
+		h(
+			"fieldset",
+			{ class: "thumb-field" },
+			h("legend", {}, "サムネ（写真）"),
+			preview,
+			fileInput,
+			removeBox ? h("label", { class: "inline" }, removeBox, "サムネを外す") : null,
+			h("p", { class: "muted" }, "位置情報などは消して、縮小してから送ります"),
+			candidates,
+		),
+		placeText,
 		h("button", { type: "submit", class: "primary" }, pin ? "保存" : "ピンを立てる"),
 	);
 	openModal(pin ? "ピンを編集" : "ピンを立てる", form);
 	title.focus();
+	if (opts.file) usePhoto(opts.file);
 }
 
-async function createPin(opts, fields, tagIds) {
-	return api("POST", pinsPath(), { ...fields, latitude: opts.lat, longitude: opts.lng, tag_ids: tagIds });
+async function createPin(place, fields, tagIds) {
+	return api("POST", pinsPath(), { ...fields, latitude: place.lat, longitude: place.lng, tag_ids: tagIds });
 }
 
 // 変わったところだけ送る（タグの付け替えは別の API。変えていなければ呼ばない）

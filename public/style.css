@@ -81,3 +81,6 @@ h3 { font-size: 15px; margin: 16px 0 6px; }
 
 #toast { position: fixed; inset: auto auto 16px 50%; margin: 0; border: none; transform: translateX(-50%); max-width: calc(100vw - 32px); background: #333; color: #fff; padding: 8px 14px; border-radius: 8px; z-index: 2000; white-space: pre-line; }
 button.place { width: 100%; text-align: left; border: none; padding: 4px 0; background: none; }
+fieldset.thumb-field { border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+.preview { max-width: 100%; max-height: 180px; object-fit: contain; align-self: flex-start; border-radius: 4px; }
+.candidate { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 6px; background: #fff8e1; border-radius: 4px; }
