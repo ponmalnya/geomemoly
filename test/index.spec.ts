@@ -74,6 +74,28 @@ describe("スキーマ", () => {
 		await expect(env.DB.prepare("DELETE FROM users WHERE user_id = ?").bind(updater).run()).rejects.toThrow();
 	});
 
+	it("invites の参加済みフラグは is_accepted（0 / 1 だけ）", async () => {
+		const cols = await env.DB.prepare("SELECT name FROM pragma_table_info('invites')").all<{ name: string }>();
+		const names = cols.results.map((c) => c.name);
+		expect(names).toContain("is_accepted");
+		expect(names).not.toContain("is_approved");
+
+		const userId = crypto.randomUUID();
+		const groupId = crypto.randomUUID();
+		await env.DB.batch([
+			env.DB.prepare("INSERT INTO users (user_id, name, mail_address) VALUES (?, 'a', ?)").bind(userId, uniqueEmail()),
+			env.DB.prepare("INSERT INTO groups (group_id, group_name, host_user_id) VALUES (?, 'g', ?)").bind(groupId, userId),
+		]);
+		const insert = (v: number) =>
+			env.DB.prepare(
+				"INSERT INTO invites (invite_id, group_id, mail_address, invited_by, expire_date, is_accepted) VALUES (?, ?, 'x@example.com', ?, '2099-01-01T00:00:00.000Z', ?)",
+			)
+				.bind(crypto.randomUUID(), groupId, userId, v)
+				.run();
+		await insert(1);
+		await expect(insert(2)).rejects.toThrow(); // CHECK も新しい列名で効いている
+	});
+
 	it("グループを消すと pins / tags / members / pin_tags も消える（解散）", async () => {
 		const userId = crypto.randomUUID();
 		const groupId = crypto.randomUUID();
