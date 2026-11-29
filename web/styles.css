@@ -197,3 +197,389 @@ button:focus-visible {
 .toast[hidden] {
 	display: none;
 }
+
+.small {
+	font-size: 13px;
+}
+.tiny {
+	font-size: 11px;
+}
+.badge {
+	display: inline-block;
+	border: 1px solid var(--line);
+	border-radius: 999px;
+	padding: 0 8px;
+	font-size: 12px;
+	background: var(--bg-soft);
+}
+.tag-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin-bottom: 8px;
+}
+
+/* ---- 上のバー ---- */
+.group-switcher {
+	font-weight: 600;
+	max-width: 220px;
+	display: inline-flex;
+	align-items: center;
+}
+.group-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.popover-wrap {
+	position: relative;
+}
+.popover {
+	position: absolute;
+	top: calc(100% + 4px);
+	min-width: 200px;
+	background: var(--bg);
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	box-shadow: var(--shadow);
+	z-index: 2000;
+	padding: 4px;
+}
+.popover.left {
+	left: 0;
+}
+.popover.right {
+	right: 0;
+}
+.menu {
+	display: flex;
+	flex-direction: column;
+}
+.menu-item {
+	border: none;
+	text-align: left;
+	border-radius: 6px;
+	background: none;
+}
+.menu-item:hover {
+	background: var(--bg-soft);
+}
+.menu-item.on {
+	color: var(--accent);
+	font-weight: 600;
+}
+.menu hr {
+	border: none;
+	border-top: 1px solid var(--line);
+	margin: 4px 0;
+	width: 100%;
+}
+
+.avatars {
+	display: inline-flex;
+	border: none;
+	background: none;
+	padding: 0;
+}
+.avatar {
+	width: 30px;
+	height: 30px;
+	border-radius: 50%;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--bg-soft);
+	border: 2px solid var(--bg);
+	box-shadow: 0 0 0 1px var(--line);
+	font-size: 13px;
+	font-weight: 600;
+	margin-left: -6px;
+}
+.avatar:first-child {
+	margin-left: 0;
+}
+.avatar.host {
+	background: var(--accent-soft);
+	color: var(--accent);
+}
+.avatar.more {
+	font-size: 11px;
+}
+
+/* ---- 統合検索 ---- */
+.unified-search {
+	position: relative;
+	flex: 1;
+	max-width: 520px;
+	min-width: 160px;
+}
+.unified-search input {
+	width: 100%;
+	border-radius: 999px;
+	padding-left: 14px;
+	background: var(--bg-soft);
+}
+.search-dropdown {
+	position: absolute;
+	top: calc(100% + 6px);
+	left: 0;
+	right: 0;
+	background: var(--bg);
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	box-shadow: var(--shadow);
+	z-index: 2000;
+	max-height: min(70vh, 560px);
+	overflow: auto;
+	padding: 8px 4px;
+}
+.search-results section {
+	padding: 4px 8px 8px;
+}
+.search-results section + section {
+	border-top: 1px solid var(--line);
+	padding-top: 8px;
+}
+.search-section-title {
+	font-size: 12px;
+	color: var(--muted);
+	font-weight: 600;
+	margin-bottom: 4px;
+}
+.result-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.result {
+	display: flex;
+	gap: 10px;
+	align-items: flex-start;
+	width: 100%;
+	text-align: left;
+	border: none;
+	background: none;
+	padding: 6px;
+}
+.result:hover {
+	background: var(--bg-soft);
+}
+.result-icon {
+	color: var(--muted);
+	width: 16px;
+	flex: none;
+}
+.result-icon.accent {
+	color: var(--accent);
+}
+.result-text {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+.result-text > * {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* ---- 地図 ---- */
+.map-area {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+}
+.map {
+	position: absolute;
+	inset: 0;
+	z-index: 0;
+}
+.map-overlay-top {
+	position: absolute;
+	top: 10px;
+	left: 56px;
+	right: 12px;
+	z-index: 500;
+	pointer-events: none;
+}
+.map-overlay-top > * {
+	pointer-events: auto;
+}
+.chips {
+	display: flex;
+	gap: 6px;
+	overflow-x: auto;
+	scrollbar-width: none;
+	padding: 2px;
+}
+.chip {
+	flex: none;
+	border-radius: 999px;
+	background: var(--bg);
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+	min-height: 32px;
+	padding: 4px 14px;
+}
+.chip.on {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: #fff;
+}
+
+/* マーカー（Leaflet の divIcon の中身） */
+.gm-marker-wrap {
+	background: none;
+	border: none;
+}
+.gm-marker {
+	position: relative;
+	width: 22px;
+	height: 22px;
+}
+.gm-marker-dot {
+	position: absolute;
+	left: 3px;
+	top: 0;
+	width: 16px;
+	height: 16px;
+	border-radius: 50% 50% 50% 0;
+	transform: rotate(-45deg);
+	background: var(--marker);
+	border: 2px solid #fff;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+.gm-marker.selected .gm-marker-dot {
+	background: var(--accent);
+	width: 20px;
+	height: 20px;
+	left: 1px;
+	top: -4px;
+}
+.gm-marker.draft .gm-marker-dot {
+	background: #fff;
+	border: 2px dashed var(--accent);
+}
+.gm-marker-label {
+	position: absolute;
+	left: 50%;
+	top: 22px;
+	transform: translateX(-50%);
+	white-space: nowrap;
+	max-width: 160px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--text);
+	background: rgba(255, 255, 255, 0.9);
+	border-radius: 4px;
+	padding: 0 4px;
+	pointer-events: none;
+}
+.gm-marker.selected .gm-marker-label {
+	color: var(--accent);
+}
+
+/* ---- 詳細パネル（PC：地図の上に重なる） ---- */
+.detail-panel {
+	position: absolute;
+	top: 56px;
+	right: 12px;
+	max-height: calc(100% - 68px);
+	width: min(360px, calc(100% - 24px));
+	background: var(--bg);
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	box-shadow: var(--shadow);
+	z-index: 600;
+	overflow: auto;
+	padding: 16px;
+}
+.detail-panel .close {
+	position: absolute;
+	top: 8px;
+	right: 8px;
+	border: none;
+	font-size: 20px;
+	background: rgba(255, 255, 255, 0.85);
+}
+.pin-detail h2 {
+	margin-top: 4px;
+	padding-right: 32px;
+}
+.pin-detail-thumb {
+	width: 100%;
+	max-height: 240px;
+	object-fit: cover;
+	border-radius: 8px;
+	margin-bottom: 8px;
+	background: var(--bg-soft);
+}
+.description {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+/* ---- カルーセル ---- */
+.carousel {
+	border-top: 1px solid var(--line);
+	background: var(--bg);
+	padding: 8px 0 10px;
+}
+.carousel-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0 12px 6px;
+}
+.carousel-empty {
+	padding: 8px 12px;
+	margin: 0;
+}
+.carousel-strip {
+	display: flex;
+	gap: 10px;
+	overflow-x: auto;
+	scroll-snap-type: x mandatory;
+	scrollbar-width: thin;
+	/* 端のカードも真ん中まで来られるように、左右に余白（カードの幅の半分を引く） */
+	padding: 2px calc(50% - 70px);
+}
+.pin-card {
+	flex: none;
+	width: 140px;
+	scroll-snap-align: center;
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	text-align: left;
+	padding: 6px;
+	gap: 2px;
+	border-radius: var(--radius);
+}
+.pin-card.active {
+	border: 2px solid var(--accent);
+	padding: 5px;
+}
+.pin-card img,
+.pin-card .noimg {
+	width: 100%;
+	height: 84px;
+	object-fit: cover;
+	border-radius: 6px;
+	background: var(--bg-soft);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 24px;
+}
+.pin-card-title {
+	font-weight: 600;
+	font-size: 13px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.pin-card-date {
+	font-size: 12px;
+}
