@@ -1,18 +1,26 @@
-/**
- * Welcome to Cloudflare Workers! This is your first worker.
- *
- * - Run `npm run dev` in your terminal to start a development server
- * - Open a browser tab at http://localhost:8787/ to see your worker in action
- * - Run `npm run deploy` to publish your worker
- *
- * Bind resources to your worker in `wrangler.jsonc`. After adding bindings, a type definition for the
- * `Env` object can be regenerated with `npm run cf-typegen`.
- *
- * Learn more at https://developers.cloudflare.com/workers/
- */
+import { Hono } from "hono";
+import type { JWTVerifyGetKey } from "jose";
+import { accessAuth } from "./auth";
+import { me } from "./routes/me";
+import type { AppEnv } from "./types";
 
-export default {
-	async fetch(request, env, ctx): Promise<Response> {
-		return new Response("Hello World!");
-	},
-} satisfies ExportedHandler<Env>;
+// jwks を引数で差し替えられるようにしてある（テストでは自前の鍵を使うため）
+export function createApp(jwks?: JWTVerifyGetKey) {
+	const app = new Hono<AppEnv>();
+
+	// /api 以下は全部ログイン必須
+	app.use("/api/*", accessAuth(jwks));
+	app.route("/api/me", me);
+
+	app.get("/", (c) => c.text("geomemoly"));
+
+	app.notFound((c) => c.json({ error: "not_found" }, 404));
+	app.onError((err, c) => {
+		console.error(err);
+		return c.json({ error: "internal_error" }, 500);
+	});
+
+	return app;
+}
+
+export default createApp();
