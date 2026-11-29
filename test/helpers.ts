@@ -47,3 +47,11 @@ export async function addMember(
 		.bind(groupId, userId, opts.can_edit ? 1 : 0, opts.can_delete ? 1 : 0, opts.can_invite ? 1 : 0, opts.join_date ?? null)
 		.run();
 }
+
+// グループのタグ名 → tag_id
+export async function tagIdOf(groupId: string, tagName: string) {
+	const row = await env.DB.prepare("SELECT tag_id FROM tags WHERE group_id = ? AND tag_name = ?")
+		.bind(groupId, tagName)
+		.first<{ tag_id: string }>();
+	return row!.tag_id;
+}

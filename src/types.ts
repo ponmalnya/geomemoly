@@ -31,6 +31,10 @@ export type Membership = {
 // 退会済みユーザー用の特別な行（migrations/0001_init.sql と同じ値）
 export const DELETED_USER_ID = "00000000-0000-0000-0000-000000000000";
 
+// ピンの作成者の表示名（決定事項：抜けた人は「不明ユーザー」、退会した人は「退会済みユーザー」）
+export const UNKNOWN_USER_NAME = "不明ユーザー";
+export const DELETED_USER_NAME = "退会済みユーザー";
+
 export type User = {
 	user_id: string;
 	name: string;

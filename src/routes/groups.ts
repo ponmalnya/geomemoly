@@ -4,6 +4,7 @@ import { TAG_TEMPLATE } from "../tag-template";
 import type { AppEnv } from "../types";
 import { parseText, readJson } from "../validate";
 import { members } from "./members";
+import { pins } from "./pins";
 import { tags } from "./tags";
 
 /**
@@ -128,3 +129,4 @@ groups.delete("/:groupId", requireHost, async (c) => {
 // メンバー一覧・脱退・除外・権限編集（requireMember の内側）
 groups.route("/:groupId", members);
 groups.route("/:groupId/tags", tags);
+groups.route("/:groupId/pins", pins);
