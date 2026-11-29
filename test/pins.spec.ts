@@ -192,3 +192,74 @@ describe("ピン詳細", () => {
 		expect((await res.json<Pin>()).created_by).toEqual({ user_id: null, name: "退会済みユーザー", status: "deleted_user" });
 	});
 });
+
+describe("ピン編集", () => {
+	it("編集権限があれば他人のピンでも送った項目だけ変えられる。null で日付・説明を消せる", async () => {
+		const { host, editor, g } = await setup();
+		const pin = await createPin(host.email, g, { visit_date: "2026-01-01", description: "memo" });
+
+		const res = await api(editor.email, "PATCH", `/api/groups/${g}/pins/${pin.pin_id}`, {
+			title: "スカイツリー",
+			visit_date: null,
+			description: "",
+		});
+		expect(res.status).toBe(200);
+		expect(await res.json()).toMatchObject({
+			title: "スカイツリー",
+			latitude: base.latitude,
+			visit_date: null,
+			description: null,
+			created_by: { user_id: host.user_id }, // 作成者は変わらない
+		});
+	});
+
+	it("編集権限がなければ 403、何も送らなければ 400、ないピンは 404", async () => {
+		const { host, viewer, g } = await setup();
+		const pin = await createPin(host.email, g);
+		expect((await api(viewer.email, "PATCH", `/api/groups/${g}/pins/${pin.pin_id}`, { title: "x" })).status).toBe(403);
+
+		const empty = await api(host.email, "PATCH", `/api/groups/${g}/pins/${pin.pin_id}`, { tag_ids: [] });
+		expect(empty.status).toBe(400);
+		expect(await empty.json()).toEqual({ error: "no_fields" });
+
+		expect((await api(host.email, "PATCH", `/api/groups/${g}/pins/${pin.pin_id}`, { latitude: 100 })).status).toBe(400);
+		expect((await api(host.email, "PATCH", `/api/groups/${g}/pins/${crypto.randomUUID()}`, { title: "x" })).status).toBe(404);
+	});
+});
+
+describe("タグの付け替え", () => {
+	it("送った tag_ids で丸ごと置き換わる。[] なら全部外れる", async () => {
+		const { host, editor, g } = await setup();
+		const travel = await tagIdOf(g, "旅行");
+		const cafe = await tagIdOf(g, "カフェ");
+		const pin = await createPin(host.email, g, { tag_ids: [travel] });
+
+		const res = await api(editor.email, "PUT", `/api/groups/${g}/pins/${pin.pin_id}/tags`, { tag_ids: [cafe] });
+		expect(res.status).toBe(200);
+		expect((await res.json<Pin>()).tags).toEqual([{ tag_id: cafe, tag_name: "カフェ" }]);
+
+		const cleared = await api(editor.email, "PUT", `/api/groups/${g}/pins/${pin.pin_id}/tags`, { tag_ids: [] });
+		expect((await cleared.json<Pin>()).tags).toEqual([]);
+	});
+
+	it("他のグループのタグが混ざっていたら 400 で、元のタグはそのまま", async () => {
+		const { host, g } = await setup();
+		const travel = await tagIdOf(g, "旅行");
+		const g2 = await createGroup(host.email);
+		const pin = await createPin(host.email, g, { tag_ids: [travel] });
+
+		const res = await api(host.email, "PUT", `/api/groups/${g}/pins/${pin.pin_id}/tags`, {
+			tag_ids: [travel, await tagIdOf(g2, "カフェ")],
+		});
+		expect(res.status).toBe(400);
+		const after = await (await api(host.email, "GET", `/api/groups/${g}/pins/${pin.pin_id}`)).json<Pin>();
+		expect(after.tags.map((t) => t.tag_id)).toEqual([travel]);
+	});
+
+	it("編集権限がなければ 403、tag_ids がなければ 400", async () => {
+		const { host, viewer, g } = await setup();
+		const pin = await createPin(host.email, g);
+		expect((await api(viewer.email, "PUT", `/api/groups/${g}/pins/${pin.pin_id}/tags`, { tag_ids: [] })).status).toBe(403);
+		expect((await api(host.email, "PUT", `/api/groups/${g}/pins/${pin.pin_id}/tags`, {})).status).toBe(400);
+	});
+});

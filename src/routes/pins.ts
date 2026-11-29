@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { requirePermission } from "../guards";
-import { likePattern, parsePinFields, parseTagIds, SEARCH_MAX } from "../pin-input";
+import { likePattern, type PinFields, parsePinFields, parseTagIds, SEARCH_MAX } from "../pin-input";
 import { type AppEnv, DELETED_USER_NAME, UNKNOWN_USER_NAME } from "../types";
 import { readJson } from "../validate";
 
@@ -13,6 +13,8 @@ import { readJson } from "../validate";
  *                                        → GET  /pins?tag=...&q=...（メンバー）
  *   - ユーザがピンを立てる              → POST /pins（編集権限）
  *   - ユーザがピンの詳細を見る          → GET  /pins/:pinId（メンバー）
+ *   - ユーザがピンを編集する            → PATCH /pins/:pinId（編集権限。他人のピンも可）
+ *   - （ピンのタグを付け替える）        → PUT   /pins/:pinId/tags（編集権限）
  *
  * サムネ（thumbnail_key / R2）は別 issue なのでここでは扱わない。
  */
@@ -185,4 +187,47 @@ pins.get("/:pinId", async (c) => {
 	const pin = await findPinDetail(c.env.DB, c.req.param("groupId")!, c.req.param("pinId"));
 	if (!pin) return c.json({ error: "pin_not_found" }, 404);
 	return c.json(pin);
+});
+
+// 編集（編集権限）。送った項目だけ変える。visit_date / description は null で消せる
+pins.patch("/:pinId", requirePermission("edit"), async (c) => {
+	const fields = parsePinFields(await readJson(c.req), "update");
+	if (!fields.ok) return c.json({ error: fields.error }, 400);
+
+	const groupId = c.req.param("groupId")!;
+	const pinId = c.req.param("pinId");
+	// 列名は PinFields のキー（parsePinFields が作ったもの）だけなので、SQL に埋め込んでも安全
+	const entries = Object.entries(fields.value) as [keyof PinFields, unknown][];
+	const set = entries.map(([k]) => `${k} = ?`).join(", ");
+	const result = await c.env.DB.prepare(
+		`UPDATE pins SET ${set} WHERE group_id = ? AND pin_id = ? AND delete_date IS NULL`,
+	)
+		.bind(...entries.map(([, v]) => v), groupId, pinId)
+		.run();
+	if (result.meta.changes === 0) return c.json({ error: "pin_not_found" }, 404);
+	return c.json(await findPinDetail(c.env.DB, groupId, pinId));
+});
+
+// タグの付け替え（編集権限）。送った tag_ids で丸ごと置き換える（[] なら全部外す）
+pins.put("/:pinId/tags", requirePermission("edit"), async (c) => {
+	const body = await readJson(c.req);
+	if (body?.tag_ids === undefined) return c.json({ error: "invalid_tag_ids" }, 400);
+	const tagIds = parseTagIds(body.tag_ids);
+	if (!tagIds.ok) return c.json({ error: tagIds.error }, 400);
+
+	const db = c.env.DB;
+	const groupId = c.req.param("groupId")!;
+	const pinId = c.req.param("pinId");
+	const pin = await db
+		.prepare("SELECT 1 FROM pins WHERE group_id = ? AND pin_id = ? AND delete_date IS NULL")
+		.bind(groupId, pinId)
+		.first();
+	if (!pin) return c.json({ error: "pin_not_found" }, 404);
+	if (!(await allTagsInGroup(db, groupId, tagIds.value))) return c.json({ error: "invalid_tag_ids" }, 400);
+
+	await db.batch([
+		db.prepare("DELETE FROM pin_tags WHERE pin_id = ?").bind(pinId),
+		insertPinTags(db, groupId, pinId, tagIds.value),
+	]);
+	return c.json(await findPinDetail(db, groupId, pinId));
 });
