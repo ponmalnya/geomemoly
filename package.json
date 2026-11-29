@@ -3,28 +3,36 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "vendor": "rm -rf public/vendor/leaflet && mkdir -p public/vendor && cp -r node_modules/leaflet/dist public/vendor/leaflet",
-    "predeploy": "npm run vendor",
-    "deploy": "wrangler deploy",
-    "predev": "npm run vendor",
-    "dev": "wrangler dev",
-    "prestart": "npm run vendor",
-    "start": "wrangler dev",
+    "dev": "vite dev",
+    "start": "vite dev",
+    "build": "vite build",
+    "preview": "vite build && vite preview",
+    "deploy": "vite build && wrangler deploy",
     "test": "vitest",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test && tsc --noEmit -p web",
     "cf-typegen": "wrangler types",
     "db:migrate:local": "wrangler d1 migrations apply geomemoly --local",
     "db:migrate:remote": "wrangler d1 migrations apply geomemoly --remote"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.70.2",
     "@cloudflare/vitest-plugin": "^1.4.3",
+    "@types/leaflet": "^1.9.23",
     "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
     "typescript": "^5.5.2",
+    "vite": "^8.4.0",
     "vitest": "~5.0.3",
     "wrangler": "^4.169.0"
   },
   "dependencies": {
     "hono": "^4.13.23",
     "jose": "^6.2.18",
-    "leaflet": "^1.9.4"
-  }
+    "leaflet": "^1.9.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "type": "module"
 }

@@ -1,0 +1,18 @@
+{
+	// 画面（ブラウザで動く React）用。Worker（src/）とは別に型チェックする（DOM の型を使うため）
+	"compilerOptions": {
+		"target": "es2022",
+		"lib": ["es2023", "dom", "dom.iterable"],
+		"jsx": "react-jsx",
+		"module": "esnext",
+		"moduleResolution": "Bundler",
+		"resolveJsonModule": true,
+		"isolatedModules": true,
+		"noEmit": true,
+		"strict": true,
+		"skipLibCheck": true,
+		"forceConsistentCasingInFileNames": true,
+		"types": ["vite/client"]
+	},
+	"include": ["./**/*.ts", "./**/*.tsx"]
+}

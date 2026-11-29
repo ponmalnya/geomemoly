@@ -166,5 +166,5 @@ dist
 !.env.example
 .wrangler/
 
-# npm の leaflet からコピーしたもの（npm run vendor が作る）
-public/vendor/
+# vite build の出力（npm run build が作る）
+dist/

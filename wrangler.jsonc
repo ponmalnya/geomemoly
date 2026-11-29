@@ -58,12 +58,13 @@
 	 * Static Assets
 	 * https://developers.cloudflare.com/workers/static-assets/binding/
 	 */
-	// 画面（public/ の HTML・JS・CSS）。/api/* は public/ に同名のファイルがあっても必ず Worker に通す。
-	// それ以外は public/ にあればそのまま返し、なければ Worker に来る（Worker は JSON の 404 を返す）。
-	// Worker から public/ を読むことはないので binding（env.ASSETS）は付けない。
-	// public/vendor/leaflet/ は npm の leaflet からコピーしたもの（package.json の vendor。git には入れない）
+	// 画面（web/ の React を vite build したもの）。/api/* は必ず Worker に通す。
+	// それ以外は静的ファイルにあればそのまま返し、なければ index.html を返す（SPA。画面の切り替えはブラウザ側）。
+	// directory は書かない：@cloudflare/vite-plugin が vite build のときに出力先（dist/client）を入れた
+	// dist/geomemoly/wrangler.json を作り、wrangler deploy はそちらを読む（.wrangler/deploy/config.json の転送）。
+	// そのため deploy の前に必ず vite build が要る（npm run deploy が両方やる）
 	"assets": {
-		"directory": "./public/",
+		"not_found_handling": "single-page-application",
 		"run_worker_first": ["/api/*"]
 	}
 	/**
