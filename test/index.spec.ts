@@ -186,7 +186,13 @@ describe("Access の JWT 検証（本番モード）", () => {
 	});
 
 	it("認証の設定が何もなければ 500（通さない）", async () => {
-		const res = await createApp().fetch(new Request("http://localhost/api/me"), { ...env });
+		// .dev.vars に DEV_USER_EMAIL があるとテスト用 env にも入ってくるので、明示的に消す
+		const res = await createApp().fetch(new Request("http://localhost/api/me"), {
+			...env,
+			DEV_USER_EMAIL: undefined,
+			ACCESS_TEAM_DOMAIN: undefined,
+			ACCESS_AUD: undefined,
+		});
 		expect(res.status).toBe(500);
 	});
 });
