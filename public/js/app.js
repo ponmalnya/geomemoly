@@ -1,7 +1,10 @@
 import { askRegistration, openAccount, renderAccountButton } from "./account.js";
 import { api } from "./api.js";
+import { initCarousel } from "./carousel.js";
 import { $, closeModal, toast } from "./dom.js";
 import { openCreateGroup, renderGroupBar } from "./groups.js";
+import { clearProposal, initMap, refreshMapSize } from "./map.js";
+import { openDeletedPins, openPin, openPinForm, reloadPins, reloadTags } from "./pins.js";
 import { groupChangeListeners, hooks, loadCurrentGroupId, saveCurrentGroupId, state } from "./state.js";
 
 /**
@@ -29,11 +32,30 @@ async function setGroup(group) {
 
 hooks.reloadGroups = reloadGroups;
 hooks.switchGroup = (groupId) => setGroup(state.groups.find((g) => g.group_id === groupId) ?? null);
+hooks.reloadPins = reloadPins;
+hooks.openPin = openPin;
+hooks.newPinAt = (lat, lng, options) => openPinForm({ mode: "create", lat, lng, ...options });
+
+// グループが変わったら、絞り込みを解いて、タグとピンを取り直す
+groupChangeListeners.push(async (group) => {
+	clearProposal();
+	state.filter = { tagIds: [], q: "" };
+	state.tags = [];
+	state.pins = [];
+	if (!group) return;
+	refreshMapSize();
+	$("#deleted-btn").hidden = !group.me.can_delete;
+	await reloadTags();
+	await reloadPins({ fit: true });
+});
 
 async function boot() {
 	$("#modal-close").addEventListener("click", closeModal);
 	$("#account-btn").addEventListener("click", openAccount);
 	$("#no-group-create").addEventListener("click", openCreateGroup);
+	$("#deleted-btn").addEventListener("click", openDeletedPins);
+	initMap();
+	initCarousel();
 
 	try {
 		state.me = await api("GET", "/api/me");
