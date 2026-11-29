@@ -10,7 +10,19 @@
 	"observability": {
 		"enabled": true
 	},
-	"upload_source_maps": true
+	"upload_source_maps": true,
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "geomemoly",
+			"database_id": "688499af-6d8d-4356-8ee4-4b8e3e4d379f",
+			"migrations_dir": "migrations"
+		}
+	]
+	// 認証の設定（ACCESS_TEAM_DOMAIN / ACCESS_AUD）は secret で入れる：
+	//   npx wrangler secret put ACCESS_TEAM_DOMAIN
+	//   npx wrangler secret put ACCESS_AUD
+	// ローカルは .dev.vars に DEV_USER_EMAIL だけ書く（.dev.vars.example 参照）
 	/**
 	 * Smart Placement
 	 * https://developers.cloudflare.com/workers/configuration/smart-placement/#smart-placement
