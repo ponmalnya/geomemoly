@@ -31,7 +31,7 @@
 			"binding": "IMAGES",
 			"bucket_name": "geomemoly-images"
 		}
-	]
+	],
 	// 認証の設定（ACCESS_TEAM_DOMAIN / ACCESS_AUD）は secret で入れる：
 	//   npx wrangler secret put ACCESS_TEAM_DOMAIN
 	//   npx wrangler secret put ACCESS_AUD
@@ -58,7 +58,14 @@
 	 * Static Assets
 	 * https://developers.cloudflare.com/workers/static-assets/binding/
 	 */
-	// "assets": {  "directory": "./public/",  "binding": "ASSETS" }
+	// 画面（public/ の HTML・JS・CSS）。/api/* は public/ に同名のファイルがあっても必ず Worker に通す。
+	// それ以外は public/ にあればそのまま返し、なければ Worker に来る（Worker は JSON の 404 を返す）。
+	// Worker から public/ を読むことはないので binding（env.ASSETS）は付けない。
+	// public/vendor/leaflet/ は npm の leaflet からコピーしたもの（package.json の vendor。git には入れない）
+	"assets": {
+		"directory": "./public/",
+		"run_worker_first": ["/api/*"]
+	}
 	/**
 	 * Service Bindings (communicate between multiple Workers)
 	 * https://developers.cloudflare.com/workers/wrangler/configuration/#service-bindings

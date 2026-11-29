@@ -165,3 +165,6 @@ dist
 .env*
 !.env.example
 .wrangler/
+
+# npm の leaflet からコピーしたもの（npm run vendor が作る）
+public/vendor/
