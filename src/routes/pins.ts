@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { requirePermission } from "../guards";
 import { likePattern, type PinFields, parsePinFields, parseTagIds, SEARCH_MAX } from "../pin-input";
 import { type AppEnv, PIN_RESTORE_DAYS } from "../types";
+import { thumbnailUrl } from "../thumbnail";
 import { userLabel } from "../user-label";
 import { readJson } from "../validate";
 
@@ -20,7 +21,7 @@ import { readJson } from "../validate";
  *   - ユーザが削除したピンを戻す        → GET  /pins/deleted、POST /pins/:pinId/restore（削除権限）
  *       PIN_RESTORE_DAYS 日以内のものだけ
  *
- * サムネ（thumbnail_key / R2）は別 issue なのでここでは扱わない。
+ * サムネの登録・配信は ./thumbnails.ts。一覧・詳細では thumbnail_url（なければ null）だけ返す。
  */
 export const pins = new Hono<AppEnv>();
 
@@ -31,6 +32,7 @@ type PinRow = {
 	longitude: number;
 	visit_date: string | null;
 	create_date: string;
+	thumbnail_key: string | null;
 };
 type PinDetailRow = PinRow & {
 	description: string | null;
@@ -64,7 +66,7 @@ async function findPinDetail(db: D1Database, groupId: string, pinId: string) {
 	const [pinRes, tagRes] = await db.batch([
 		db
 			.prepare(
-				`SELECT p.pin_id, p.title, p.latitude, p.longitude, p.visit_date, p.description, p.create_date,
+				`SELECT p.pin_id, p.title, p.latitude, p.longitude, p.visit_date, p.description, p.create_date, p.thumbnail_key,
 				        p.user_id, u.name AS user_name, u.is_deleted_user,
 				        EXISTS (SELECT 1 FROM members m WHERE m.group_id = p.group_id AND m.user_id = p.user_id) AS is_member,
 				        p.update_date, p.updated_by, uu.name AS updater_name, uu.is_deleted_user AS updater_is_deleted_user,
@@ -93,6 +95,7 @@ async function findPinDetail(db: D1Database, groupId: string, pinId: string) {
 		visit_date: row.visit_date,
 		description: row.description,
 		create_date: row.create_date,
+		thumbnail_url: thumbnailUrl(groupId, row.pin_id, row.thumbnail_key),
 		created_by: createdBy(row),
 		update_date: row.update_date,
 		updated_by: updatedBy(row),
@@ -150,7 +153,7 @@ pins.get("/", async (c) => {
 	const [pinRes, tagRes] = await db.batch([
 		db
 			.prepare(
-				`SELECT p.pin_id, p.title, p.latitude, p.longitude, p.visit_date, p.create_date FROM pins p
+				`SELECT p.pin_id, p.title, p.latitude, p.longitude, p.visit_date, p.create_date, p.thumbnail_key FROM pins p
 				  WHERE ${where.join(" AND ")}
 				  ORDER BY p.visit_date IS NULL, p.visit_date DESC, p.create_date DESC`,
 			)
@@ -173,7 +176,12 @@ pins.get("/", async (c) => {
 		tagsByPin.set(t.pin_id, list);
 	}
 	return c.json({
-		pins: (pinRes.results as PinRow[]).map((p) => ({ ...p, tags: tagsByPin.get(p.pin_id) ?? [] })),
+		pins: (pinRes.results as PinRow[]).map(({ thumbnail_key, ...p }) => ({
+			...p,
+			// カルーセルで使う（本人の判断）。R2 のキーは返さず URL にする
+			thumbnail_url: thumbnailUrl(groupId, p.pin_id, thumbnail_key),
+			tags: tagsByPin.get(p.pin_id) ?? [],
+		})),
 	});
 });
 
@@ -218,7 +226,7 @@ pins.get("/deleted", requirePermission("delete"), async (c) => {
 		  ORDER BY delete_date DESC`,
 	)
 		.bind(c.req.param("groupId"), restoreCutoff())
-		.all<PinRow & { delete_date: string }>();
+		.all<Omit<PinRow, "thumbnail_key"> & { delete_date: string }>();
 	return c.json({
 		restore_days: PIN_RESTORE_DAYS,
 		pins: results.map((p) => ({ ...p, restore_deadline: restoreDeadline(p.delete_date) })),

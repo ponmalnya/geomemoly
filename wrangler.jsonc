@@ -18,6 +18,15 @@
 			"database_id": "688499af-6d8d-4356-8ee4-4b8e3e4d379f",
 			"migrations_dir": "migrations"
 		}
+	],
+	// サムネ画像（非公開）。Worker 経由でだけ返す（/api/groups/:groupId/pins/:pinId/thumbnail）
+	// ローカル（wrangler dev / vitest）はシミュレーションのバケットを使う。
+	// 本番のバケットは本人が作る：npx wrangler r2 bucket create geomemoly-images
+	"r2_buckets": [
+		{
+			"binding": "IMAGES",
+			"bucket_name": "geomemoly-images"
+		}
 	]
 	// 認証の設定（ACCESS_TEAM_DOMAIN / ACCESS_AUD）は secret で入れる：
 	//   npx wrangler secret put ACCESS_TEAM_DOMAIN

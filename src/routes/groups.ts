@@ -7,6 +7,7 @@ import { invites } from "./invites";
 import { members } from "./members";
 import { pins } from "./pins";
 import { tags } from "./tags";
+import { thumbnails } from "./thumbnails";
 
 /**
  * /api/groups — グループ
@@ -130,5 +131,6 @@ groups.delete("/:groupId", requireHost, async (c) => {
 // メンバー一覧・脱退・除外・権限編集（requireMember の内側）
 groups.route("/:groupId", members);
 groups.route("/:groupId/tags", tags);
+groups.route("/:groupId/pins/:pinId/thumbnail", thumbnails);
 groups.route("/:groupId/pins", pins);
 groups.route("/:groupId/invites", invites);
