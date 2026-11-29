@@ -30,6 +30,11 @@ function findByEmail(db: D1Database, email: string) {
 		.first<User>();
 }
 
+// SQLite の UNIQUE 制約違反か（D1 はエラーメッセージに含めて返す）
+function isUniqueViolation(err: unknown): boolean {
+	return err instanceof Error && err.message.includes("UNIQUE constraint failed");
+}
+
 // 返すときはこの形にそろえる（mail_address などを毎回全部返さない）
 const toResponse = (u: User) => ({ user_id: u.user_id, name: u.name, mail_address: u.mail_address });
 
@@ -50,10 +55,17 @@ me.post("/", async (c) => {
 		return c.json({ error: "already_registered" }, 409);
 	}
 
+	// 上の SELECT と INSERT の間に同じメールで登録されることがある（同時に 2 回 POST されたとき）。
+	// そのときは mail_address の UNIQUE 違反になるので、500 ではなく 409 にする
 	const userId = crypto.randomUUID();
-	await c.env.DB.prepare("INSERT INTO users (user_id, name, mail_address) VALUES (?, ?, ?)")
-		.bind(userId, name, email)
-		.run();
+	try {
+		await c.env.DB.prepare("INSERT INTO users (user_id, name, mail_address) VALUES (?, ?, ?)")
+			.bind(userId, name, email)
+			.run();
+	} catch (err) {
+		if (isUniqueViolation(err)) return c.json({ error: "already_registered" }, 409);
+		throw err;
+	}
 
 	const user = await findByEmail(c.env.DB, email);
 	return c.json(toResponse(user!), 201);
