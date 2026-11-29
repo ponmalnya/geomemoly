@@ -1,0 +1,6 @@
+# これをコピーして .dev.vars を作る（.dev.vars は .gitignore 済み）
+#   cp .dev.vars.example .dev.vars
+#
+# ローカル（wrangler dev）では Access を通らないので、このメールでログインしている扱いにする。
+# 本番では ACCESS_TEAM_DOMAIN / ACCESS_AUD が secret にあるので、これは使われない。
+DEV_USER_EMAIL=you@example.com
