@@ -12,6 +12,7 @@ export type PinFields = {
 	latitude: number;
 	longitude: number;
 	visit_date: string | null;
+	visit_time: string | null;
 	description: string | null;
 };
 
@@ -36,6 +37,14 @@ function parseVisitDate(v: unknown): Result<string | null> {
 	return ok(v);
 }
 
+// HH:MM（24 時間、00:00〜23:59）。秒は持たない。null は「時刻なし」。
+// タイムゾーンは持たない（その場所の現地の時刻をそのまま入れる。migrations/0005 参照）
+function parseVisitTime(v: unknown): Result<string | null> {
+	if (v === null) return ok(null);
+	if (typeof v !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) return ng("invalid_visit_time");
+	return ok(v);
+}
+
 // 空文字・空白だけなら null（説明なし）にする
 function parseDescription(v: unknown): Result<string | null> {
 	if (v === null) return ok(null);
@@ -50,11 +59,14 @@ const parsers: { [K in keyof PinFields]: (v: unknown) => Result<PinFields[K]> } 
 	latitude: (v) => parseCoord(v, -90, 90, "invalid_latitude"),
 	longitude: (v) => parseCoord(v, -180, 180, "invalid_longitude"),
 	visit_date: parseVisitDate,
+	visit_time: parseVisitTime,
 	description: parseDescription,
 };
 
 /**
- * mode = "create"：title / latitude / longitude は必須、visit_date / description は省略可（null）
+ * mode = "create"：title / latitude / longitude は必須、visit_date / visit_time / description は省略可（null）
+ *   visit_time だけあって visit_date がない、はここでは見ない（DB の CHECK で止めて、pins.ts が 400 にする。
+ *   PATCH では「今の行の visit_date」と組み合わせないと判定できないため、作成と編集で同じ仕組みにそろえている）
  * mode = "update"：送られた項目だけ。1 つもなければ no_fields
  */
 export function parsePinFields(body: Record<string, unknown> | null, mode: "create"): Result<PinFields>;
