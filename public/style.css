@@ -29,6 +29,7 @@ body:not(.has-group) #toolbar, body:not(.has-group) #map, body:not(.has-group) #
 #toolbar { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
 #search-form { flex-wrap: nowrap; }
 #search-form input { flex: 1; min-width: 0; }
+#search-form select { flex: 0 0 auto; width: 7.5em; }
 #tag-filter { display: flex; gap: 4px; overflow-x: auto; }
 #tag-filter:empty { display: none; }
 .chip { flex: 0 0 auto; padding: 2px 10px; border-radius: 14px; font-size: 13px; }
@@ -79,3 +80,4 @@ h3 { font-size: 15px; margin: 16px 0 6px; }
 #modal-body form { margin: 0; }
 
 #toast { position: fixed; inset: auto auto 16px 50%; margin: 0; border: none; transform: translateX(-50%); max-width: calc(100vw - 32px); background: #333; color: #fff; padding: 8px 14px; border-radius: 8px; z-index: 2000; white-space: pre-line; }
+button.place { width: 100%; text-align: left; border: none; padding: 4px 0; background: none; }

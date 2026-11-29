@@ -76,12 +76,13 @@ export async function openPin(pinId) {
 
 /**
  * 入力画面（作成・編集共通）
- *   作成：{ mode: "create", lat, lng, file? }   編集：{ mode: "edit", pin }
+ *   作成：{ mode: "create", lat, lng, title? }   編集：{ mode: "edit", pin }
+ *   title は地名検索から来たときの名前の候補
  * 名前・日付・時刻・タグ・メモ
  */
 export function openPinForm(opts) {
 	const pin = opts.mode === "edit" ? opts.pin : null;
-	const title = h("input", { value: pin?.title ?? "", maxlength: 50, required: true, placeholder: "例：鎌倉の大仏" });
+	const title = h("input", { value: pin?.title ?? opts.title ?? "", maxlength: 50, required: true, placeholder: "例：鎌倉の大仏" });
 	const date = h("input", { type: "date", value: pin?.visit_date ?? "" });
 	const time = h("input", { type: "time", step: 60, value: pin?.visit_time ?? "" });
 	const description = h("textarea", { rows: 4, maxlength: 1000 }, pin?.description ?? "");

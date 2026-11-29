@@ -2,6 +2,7 @@ import { askRegistration, openAccount, renderAccountButton } from "./account.js"
 import { api } from "./api.js";
 import { initCarousel } from "./carousel.js";
 import { $, closeModal, toast } from "./dom.js";
+import { searchPlace } from "./geocode.js";
 import { openCreateGroup, renderGroupBar } from "./groups.js";
 import { clearProposal, initMap, refreshMapSize } from "./map.js";
 import { openDeletedPins, openPin, openPinForm, reloadPins, reloadTags } from "./pins.js";
@@ -60,7 +61,9 @@ async function boot() {
 	$("#tags-btn").addEventListener("click", openTagManager);
 	$("#search-form").addEventListener("submit", (e) => {
 		e.preventDefault();
-		searchPins($("#search-q").value);
+		const q = $("#search-q").value;
+		if ($("#search-mode").value === "place") searchPlace(q);
+		else searchPins(q);
 	});
 	initMap();
 	initCarousel();
