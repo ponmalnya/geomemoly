@@ -385,28 +385,31 @@ export function DeletedPinsSection({ group, onChanged }: SectionProps) {
 export function LeaveSection({ group, onLeft }: { group: Group; onLeft: () => void }) {
 	const toast = useToast();
 	const { reloadGroups } = useApp();
+	// 最後の 1 人のときは、解散と同じくグループ名を打ち込ませる確認を出す
+	const [confirmingLast, setConfirmingLast] = useState(false);
 
 	/**
 	 * グループを抜ける。最後の 1 人ならサーバー側で自動で解散されるので、その前にここで確認する
-	 * （本人の判断：自動解散のまま、抜ける前に確認させる。確認はフロントのダイアログ = 旧フロントの仮決めのまま）。
+	 * （本人の判断：自動解散のまま、抜ける前に確認させる）。
+	 * 最後の 1 人なら解散と同じ確認（グループ名を打ち込む：仮決め、#40）、そうでなければ今までどおりのダイアログ。
 	 * 人数はボタンを押した時点で取り直す（画面を開いたあとに誰かが抜けているかもしれないので）
 	 */
-	async function leave() {
+	async function start() {
 		let count: number;
 		try {
 			count = (await api<{ members: Member[] }>("GET", groupPath(group.group_id, "members"))).members.length;
 		} catch (err) {
 			return toast(errorMessage(err));
 		}
-		let message: string;
-		if (count <= 1) {
-			message = `あなたが最後の 1 人なので、抜けると「${group.group_name}」は解散されます。\nピン・タグ・写真も全部消え、元に戻せません。\n\nグループを抜けますか？`;
-		} else if (group.me.is_host) {
-			message = `「${group.group_name}」から抜けますか？\nオーナーは、入った順で次の人に引き継がれます。`;
-		} else {
-			message = `「${group.group_name}」から抜けますか？\n自分のピンは残り、作成者は「不明ユーザー」と表示されます。`;
-		}
+		if (count <= 1) return setConfirmingLast(true);
+		const message = group.me.is_host
+			? `「${group.group_name}」から抜けますか？\nオーナーは、入った順で次の人に引き継がれます。`
+			: `「${group.group_name}」から抜けますか？\n自分のピンは残り、作成者は「不明ユーザー」と表示されます。`;
 		if (!confirm(message)) return;
+		await leave();
+	}
+
+	async function leave() {
 		try {
 			const res = await api<{ dissolved: boolean }>("POST", groupPath(group.group_id, "leave"));
 			toast(res.dissolved ? "グループを抜けました（グループは解散されました）" : "グループを抜けました");
@@ -420,18 +423,27 @@ export function LeaveSection({ group, onLeft }: { group: Group; onLeft: () => vo
 	return (
 		<section className="settings-section">
 			<h2>このグループから</h2>
-			<div className="row">
-				<button type="button" className="danger" onClick={leave}>
-					グループを抜ける
-				</button>
-			</div>
+			{confirmingLast ? (
+				<ConfirmByGroupName group={group} confirmLabel="グループを抜ける" onConfirm={leave} onCancel={() => setConfirmingLast(false)}>
+					<p className="small">
+						あなたが最後の 1 人なので、抜けると「{group.group_name}」は解散されます。ピン・タグ・写真・招待も全部消え、元に戻せません。
+					</p>
+				</ConfirmByGroupName>
+			) : (
+				<div className="row">
+					<button type="button" className="danger" onClick={start}>
+						グループを抜ける
+					</button>
+				</div>
+			)}
 		</section>
 	);
 }
 
 // ---- グループ名を打ち込ませる確認（#40）----
 /**
- * 取り返しのつかない操作（グループの解散）の前に、グループ名を打ち込ませる。window.confirm ではなく画面の中に出す。
+ * 取り返しのつかない操作（グループの解散と、最後の 1 人が抜ける＝自動で解散されるとき）の前に、グループ名を打ち込ませる。
+ * window.confirm ではなく画面の中に出す。
  * 前後の空白だけ除いて、グループ名とそのまま同じときだけ押せる
  * （仮決め：大文字小文字・全角半角はそろえない。サーバーはグループ名の前後の空白を除いて保存するので、必ず打ち込める）
  */
