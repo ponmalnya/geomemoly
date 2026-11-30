@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useState } from "react";
 import { api, errorMessage, groupPath } from "../api/client";
 import type { DeletedPin, Group, GroupInvite, Member, Tag } from "../api/types";
 import { useApp } from "../AppContext";
@@ -429,14 +429,66 @@ export function LeaveSection({ group, onLeft }: { group: Group; onLeft: () => vo
 	);
 }
 
+// ---- グループ名を打ち込ませる確認（#40）----
+/**
+ * 取り返しのつかない操作（グループの解散）の前に、グループ名を打ち込ませる。window.confirm ではなく画面の中に出す。
+ * 前後の空白だけ除いて、グループ名とそのまま同じときだけ押せる
+ * （仮決め：大文字小文字・全角半角はそろえない。サーバーはグループ名の前後の空白を除いて保存するので、必ず打ち込める）
+ */
+function ConfirmByGroupName({
+	group,
+	confirmLabel,
+	onConfirm,
+	onCancel,
+	children,
+}: {
+	group: Group;
+	confirmLabel: string;
+	onConfirm: () => Promise<void>;
+	onCancel: () => void;
+	children: ReactNode;
+}) {
+	const [typed, setTyped] = useState("");
+	const [busy, setBusy] = useState(false);
+	const matched = typed.trim() === group.group_name;
+	async function submit(e: FormEvent) {
+		e.preventDefault();
+		if (!matched || busy) return;
+		setBusy(true);
+		try {
+			await onConfirm();
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<form onSubmit={submit}>
+			{children}
+			<label className="field">
+				<span>確認のため、グループ名「{group.group_name}」を入力してください</span>
+				<input value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus autoComplete="off" spellCheck={false} />
+			</label>
+			<div className="row">
+				<button type="submit" className="danger" disabled={!matched || busy}>
+					{confirmLabel}
+				</button>
+				<button type="button" onClick={onCancel} disabled={busy}>
+					やめる
+				</button>
+			</div>
+		</form>
+	);
+}
+
 // ---- グループを解散する（ホストのみ）----
-// 取り返しがつかないので、ほかの操作と離して設定画面のいちばん下に置く（本人の判断）
+// 取り返しがつかないので、ほかの操作と離して設定画面のいちばん下に置く（本人の判断）。
+// 押すと、その場に説明とグループ名の入力欄を出し、名前が合ったときだけ解散できる
 export function DissolveSection({ group, onDissolved }: { group: Group; onDissolved: () => void }) {
 	const toast = useToast();
 	const { reloadGroups } = useApp();
+	const [confirming, setConfirming] = useState(false);
 
 	async function dissolve() {
-		if (!confirm(`「${group.group_name}」を解散しますか？\nメンバー全員のピン・タグ・写真・招待が全部消え、元に戻せません。`)) return;
 		try {
 			await api("DELETE", groupPath(group.group_id));
 			toast("グループを解散しました");
@@ -451,9 +503,17 @@ export function DissolveSection({ group, onDissolved }: { group: Group; onDissol
 	return (
 		<section className="settings-section danger-zone">
 			<h2>危険な操作</h2>
-			<button type="button" className="danger" onClick={dissolve}>
-				グループを解散する
-			</button>
+			{confirming ? (
+				<ConfirmByGroupName group={group} confirmLabel="グループを解散する" onConfirm={dissolve} onCancel={() => setConfirming(false)}>
+					<p className="small">
+						「{group.group_name}」を解散すると、メンバー全員のピン・タグ・写真・招待が全部消えます。元に戻せません。
+					</p>
+				</ConfirmByGroupName>
+			) : (
+				<button type="button" className="danger" onClick={() => setConfirming(true)}>
+					グループを解散する
+				</button>
+			)}
 		</section>
 	);
 }
