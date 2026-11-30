@@ -4,7 +4,7 @@ import type { Group, Member, PinSummary, Tag } from "../api/types";
 import { useToast } from "../ui/Toast";
 
 /**
- * 今いるグループのタグ・ピン・メンバーを持つ。
+ * 今いるグループのタグ・ピン・メンバーを持つ。グループごとに作り直す前提（MapScreen の key）。
  * ピンはタグの絞り込み（複数選ぶと OR：本人の判断、API の仕様のまま）をかけて API から取る。
  * fitKey は「地図をピン全体に合わせてほしい」ときに増える（グループを開いたとき・絞り込みを変えたとき）
  */
@@ -62,13 +62,9 @@ export function useGroupData(group: Group) {
 		return res.members;
 	}, [groupId]);
 
-	// グループが変わったら、絞り込みを解いて全部取り直す
+	// 開いたときに全部読む。グループが変わったら地図の画面ごと作り直す（MapScreen の key）ので、
+	// 前のグループの絞り込み・タグ・ピンをここで空にし直す必要はない
 	useEffect(() => {
-		tagIdsRef.current = [];
-		setTagIdsState([]);
-		setTags([]);
-		setPins([]);
-		setMembers([]);
 		Promise.all([reloadTags(), reloadMembers(), reloadPins({ tagIds: [], fit: true })]).catch((err) =>
 			toast(errorMessage(err)),
 		);

@@ -4,7 +4,8 @@ import { SearchResults } from "./SearchResults";
 import { usePinSearch, usePlaceSearch } from "./useSearch";
 
 /**
- * PC の上のバーの統合検索。入力欄は 1 つで、開くと結果が 2 段（登録した場所 / 地名）で出る
+ * PC の上のバーの統合検索。入力欄は 1 つで、開くと結果が 2 段（登録した場所 / 地名）で出る。
+ * グループを変えると地図の画面ごと作り直す（MapScreen の key）ので、入力・結果はそこで空になる
  */
 type Props = {
 	groupId: string;
@@ -19,13 +20,6 @@ export function UnifiedSearch({ groupId, tags, onPickPin, onPickPlace }: Props) 
 	const pins = usePinSearch(groupId, tags, q);
 	const places = usePlaceSearch();
 	const boxRef = useRef<HTMLFormElement>(null);
-
-	// グループが変わったら空にする
-	useEffect(() => {
-		setQ("");
-		places.clear();
-		setOpen(false);
-	}, [groupId, places.clear]);
 
 	// 外を押したら閉じる
 	useEffect(() => {
