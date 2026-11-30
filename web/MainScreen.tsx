@@ -17,6 +17,7 @@ import { CreateGroupForm } from "./settings/CreateGroupForm";
 import { GroupSettings } from "./settings/GroupSettings";
 import { MyInvitesList } from "./settings/MyInvites";
 import { Overlay } from "./ui/Overlay";
+import { loadLastPin, saveLastPin } from "./storage";
 import { useToast } from "./ui/Toast";
 import { useLoad } from "./useLoad";
 import { useIsNarrow } from "./useMedia";
@@ -163,17 +164,29 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 	// 「写真から」：押したその場で写真を選ばせて、選んだら登録画面を開く（S③）
 	const photoInput = useRef<HTMLInputElement>(null);
 
-	// グループを開いたら全部読んで、ピンが全部入るように地図を合わせる。
+	// グループを開いたら全部読んで、地図を合わせる。
+	//   - このグループで最後に選んだピン（端末に覚えている）がまだあれば、それを選んでそこへ寄せる（詳細は閉じたまま）
+	//   - なければ（覚えていない・消えた）ピンが全部入るように合わせる。消えていたら覚えているのも消す
 	// グループが変わったらこの画面ごと作り直す（key）ので、開いたときの 1 回だけ走る
+	const groupId = group.group_id;
 	useEffect(() => {
 		Promise.all([
 			reloadTags(),
 			reloadMembers(),
 			reloadPins().then((next) => {
-				if (next) mapRef.current?.fitPins(next);
+				if (!next) return;
+				const lastId = loadLastPin(groupId);
+				const last = lastId ? next.find((p) => p.pin_id === lastId) : undefined;
+				if (last) {
+					setSelection({ pinId: last.pin_id, open: false });
+					mapRef.current?.flyTo({ lat: last.latitude, lng: last.longitude });
+				} else {
+					if (lastId) saveLastPin(groupId, null);
+					mapRef.current?.fitPins(next);
+				}
 			}),
 		]).catch((err) => toast(errorMessage(err)));
-	}, [reloadTags, reloadMembers, reloadPins, toast]);
+	}, [groupId, reloadTags, reloadMembers, reloadPins, toast]);
 
 	const byId = (id: string) => pins.find((p) => p.pin_id === id);
 
@@ -192,16 +205,24 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 		recenterTimer.current = window.setTimeout(() => mapRef.current?.flyTo({ lat: pin.latitude, lng: pin.longitude }), 250);
 	}
 
+	// 直前に選んでいたピンへ地図を戻す（登録をやめた・検索を選ばずに閉じた・仮のピンを消したとき）。
+	// 選んでいるピンがなければ動かさない
+	function returnToSelected() {
+		if (selected) mapRef.current?.flyTo({ lat: selected.latitude, lng: selected.longitude });
+	}
+
 	function setPanelOpen(open: boolean) {
 		if (open !== panelOpen) recenterAfterSheet(selected);
 		setSelection((s) => s && { ...s, open });
 	}
 
-	// 選び直しても、詳細は開いたまま（open を渡すと開く）
+	// 選び直しても、詳細は開いたまま（open を渡すと開く）。
+	// 選んだピンはグループごとに端末に覚えておく（開き直したとき、そのピンから始める）
 	function selectPin(pin: Pick<PinSummary, "pin_id" | "latitude" | "longitude">, opts: { open?: boolean; fly?: boolean } = {}) {
 		const open = Boolean(opts.open) || panelOpen;
 		if (open !== panelOpen) recenterAfterSheet(pin);
 		setSelection({ pinId: pin.pin_id, open });
+		saveLastPin(groupId, pin.pin_id);
 		if (opts.fly !== false) mapRef.current?.flyTo({ lat: pin.latitude, lng: pin.longitude });
 	}
 
@@ -374,8 +395,8 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 			) : (
 				<header className="topbar">
 					<GroupSwitcher groups={groups} group={group} onSwitch={switchGroup} extra={groupMenu} />
-					<PinSearchBox groupId={group.group_id} tags={tags} onPick={pickSearchedPin} />
-					<PlaceSearchBox onPick={pickPlace} />
+					<PinSearchBox groupId={group.group_id} tags={tags} onPick={pickSearchedPin} onDismiss={returnToSelected} />
+					<PlaceSearchBox onPick={pickPlace} onDismiss={returnToSelected} />
 					<div className="spacer" />
 					<MemberAvatars members={members} onClick={() => chrome.openSettings()} />
 					<MyInvitesButton />
@@ -420,7 +441,15 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 						>
 							ここにピンを立てる
 						</button>
-						<button type="button" className="icon small" aria-label="やめる" onClick={() => setDraft(null)}>
+						<button
+							type="button"
+							className="icon small"
+							aria-label="やめる"
+							onClick={() => {
+								setDraft(null);
+								returnToSelected();
+							}}
+						>
 							×
 						</button>
 					</div>
@@ -505,7 +534,10 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 				<MobileSearch
 					groupId={group.group_id}
 					tags={tags}
-					onClose={() => setSearchOpen(false)}
+					onClose={() => {
+						setSearchOpen(false);
+						returnToSelected();
+					}}
 					onPickPin={pickSearchedPin}
 					onPickPlace={pickPlace}
 				/>
@@ -518,7 +550,10 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 					start={editor.start}
 					initialView={editor.view}
 					reloadTags={data.reloadTags}
-					onCancel={() => setEditor(null)}
+					onCancel={() => {
+						setEditor(null);
+						returnToSelected();
+					}}
 					onSaved={onSaved}
 					layout={narrow ? "narrow" : "wide"}
 				/>

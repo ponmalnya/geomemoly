@@ -36,3 +36,8 @@ export const saveJson = (key: string, value: unknown) => saveString(key, JSON.st
 
 // 今いるグループ（決定事項：DB ではなくブラウザ側で持つ）。旧フロントと同じキー
 export const CURRENT_GROUP_KEY = "currentGroupId";
+
+// グループごとに、最後に選んだピン（そのグループを開き直したとき、そのピンから始める）
+const lastPinKey = (groupId: string) => `lastPin.${groupId}`;
+export const loadLastPin = (groupId: string) => loadString(lastPinKey(groupId));
+export const saveLastPin = (groupId: string, pinId: string | null) => saveString(lastPinKey(groupId), pinId);
