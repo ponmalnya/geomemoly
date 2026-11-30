@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { R2_CALL_BUDGET, runCleanup } from "../src/cleanup";
 import worker, { createApp } from "../src/index";
 import { PIN_RESTORE_DAYS } from "../src/types";
-import { api, createGroup, registerUser, tagIdOf } from "./helpers";
+import { api, createGroup, registerUser, SAME_ORIGIN, tagIdOf } from "./helpers";
 import { JPEG } from "./images";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -13,7 +13,7 @@ async function pinWithThumb(email: string, g: string, tagIds: string[] = []) {
 		await api(email, "POST", `/api/groups/${g}/pins`, { title: "p", latitude: 35, longitude: 139, tag_ids: tagIds })
 	).json<{ pin_id: string }>();
 	const res = await createApp().fetch(
-		new Request(`http://localhost/api/groups/${g}/pins/${pin.pin_id}/thumbnail`, { method: "PUT", body: JPEG }),
+		new Request(`http://localhost/api/groups/${g}/pins/${pin.pin_id}/thumbnail`, { method: "PUT", body: JPEG, headers: SAME_ORIGIN }),
 		{ ...env, DEV_USER_EMAIL: email, ACCESS_TEAM_DOMAIN: undefined, ACCESS_AUD: undefined },
 	);
 	expect(res.status).toBe(204);

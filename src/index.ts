@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { JWTVerifyGetKey } from "jose";
 import { accessAuth } from "./auth";
 import { runCleanup } from "./cleanup";
+import { sameOriginOnly } from "./csrf";
 import { geocode } from "./routes/geocode";
 import { groups } from "./routes/groups";
 import { me } from "./routes/me";
@@ -13,6 +14,8 @@ import type { AppEnv } from "./types";
 export function createApp(jwks?: JWTVerifyGetKey) {
 	const app = new Hono<AppEnv>();
 
+	// GET 以外は同じオリジンの画面からだけ（CSRF 対策。src/csrf.ts）。認証より前に見る
+	app.use("/api/*", sameOriginOnly);
 	// /api 以下は全部ログイン必須
 	app.use("/api/*", accessAuth(jwks));
 	app.route("/api/me", me);

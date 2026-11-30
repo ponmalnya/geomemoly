@@ -2,13 +2,13 @@ import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/index";
 import { THUMBNAIL_MAX_BYTES } from "../src/types";
-import { addMember, api, createGroup, registerUser } from "./helpers";
+import { addMember, api, createGroup, registerUser, SAME_ORIGIN } from "./helpers";
 import * as img from "./images";
 
 // 画像のバイト列をそのまま送る
 function upload(email: string, path: string, body: Uint8Array, contentType = "image/jpeg") {
 	return createApp().fetch(
-		new Request(`http://localhost${path}`, { method: "PUT", body, headers: { "Content-Type": contentType } }),
+		new Request(`http://localhost${path}`, { method: "PUT", body, headers: { ...SAME_ORIGIN, "Content-Type": contentType } }),
 		{ ...env, DEV_USER_EMAIL: email, ACCESS_TEAM_DOMAIN: undefined, ACCESS_AUD: undefined },
 	);
 }
