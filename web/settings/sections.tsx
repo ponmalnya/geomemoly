@@ -381,14 +381,14 @@ export function DeletedPinsSection({ group, onChanged }: SectionProps) {
 	);
 }
 
-// ---- 脱退・解散 ----
+// ---- グループを抜ける・グループを解散する ----
 export function LeaveSection({ group, onLeft }: { group: Group; onLeft: () => void }) {
 	const toast = useToast();
 	const { reloadGroups } = useApp();
 
 	/**
-	 * 脱退。最後の 1 人ならサーバー側で自動で解散されるので、その前にここで確認する
-	 * （本人の判断：自動解散のまま、脱退前に確認させる。確認はフロントのダイアログ = 旧フロントの仮決めのまま）。
+	 * グループを抜ける。最後の 1 人ならサーバー側で自動で解散されるので、その前にここで確認する
+	 * （本人の判断：自動解散のまま、抜ける前に確認させる。確認はフロントのダイアログ = 旧フロントの仮決めのまま）。
 	 * 人数はボタンを押した時点で取り直す（画面を開いたあとに誰かが抜けているかもしれないので）
 	 */
 	async function leave() {
@@ -400,16 +400,16 @@ export function LeaveSection({ group, onLeft }: { group: Group; onLeft: () => vo
 		}
 		let message: string;
 		if (count <= 1) {
-			message = `あなたが最後の 1 人なので、脱退すると「${group.group_name}」は解散されます。\nピン・タグ・写真も全部消え、元に戻せません。\n\n脱退しますか？`;
+			message = `あなたが最後の 1 人なので、抜けると「${group.group_name}」は解散されます。\nピン・タグ・写真も全部消え、元に戻せません。\n\nグループを抜けますか？`;
 		} else if (group.me.is_host) {
-			message = `「${group.group_name}」を脱退しますか？\nオーナーは、入った順で次の人に引き継がれます。`;
+			message = `「${group.group_name}」から抜けますか？\nオーナーは、入った順で次の人に引き継がれます。`;
 		} else {
-			message = `「${group.group_name}」を脱退しますか？\n自分のピンは残り、作成者は「不明ユーザー」と表示されます。`;
+			message = `「${group.group_name}」から抜けますか？\n自分のピンは残り、作成者は「不明ユーザー」と表示されます。`;
 		}
 		if (!confirm(message)) return;
 		try {
 			const res = await api<{ dissolved: boolean }>("POST", groupPath(group.group_id, "leave"));
-			toast(res.dissolved ? "脱退しました（グループは解散されました）" : "脱退しました");
+			toast(res.dissolved ? "グループを抜けました（グループは解散されました）" : "グループを抜けました");
 			await reloadGroups();
 			onLeft();
 		} catch (err) {
@@ -421,7 +421,7 @@ export function LeaveSection({ group, onLeft }: { group: Group; onLeft: () => vo
 		if (!confirm(`「${group.group_name}」を解散しますか？\nメンバー全員のピン・タグ・写真・招待が全部消え、元に戻せません。`)) return;
 		try {
 			await api("DELETE", groupPath(group.group_id));
-			toast("解散しました");
+			toast("グループを解散しました");
 			await reloadGroups();
 			onLeft();
 		} catch (err) {
@@ -434,11 +434,11 @@ export function LeaveSection({ group, onLeft }: { group: Group; onLeft: () => vo
 			<h2>このグループから</h2>
 			<div className="row">
 				<button type="button" className="danger" onClick={leave}>
-					脱退する
+					グループを抜ける
 				</button>
 				{group.me.is_host && (
 					<button type="button" className="danger" onClick={dissolve}>
-						解散する
+						グループを解散する
 					</button>
 				)}
 			</div>

@@ -8,14 +8,14 @@ import { DeletedPinsSection, GroupNameSection, InviteSection, LeaveSection, Memb
  * ③ 招待・グループ設定。
  *   左：招待するグループを選ぶ（今いるグループが最初に選ばれている）＋「＋ 新しいグループ」
  *   右：グループ名／メールで招待（権限は選ばない）／招待中の人（メンバーとは分ける：本人の判断）／
- *       メンバー（オーナー / 編集できる / 閲覧のみ）／タグ／削除済みのピン／脱退・解散
+ *       メンバー（オーナー / 編集できる / 閲覧のみ）／タグ／削除済みのピン／グループを抜ける・グループを解散する
  * 招待リンクは作らない（本人の判断：公開するときに認証の差し替えと一緒にやる）
  */
 export function GroupSettings({ onClose, onChanged, startCreating = false }: { onClose: () => void; onChanged: () => void; startCreating?: boolean }) {
 	const { groups, group: current } = useApp();
 	const [groupId, setGroupId] = useState<string | null>(current?.group_id ?? groups[0]?.group_id ?? null);
 	const [creating, setCreating] = useState(startCreating || groups.length === 0);
-	// 選んでいたグループがなくなったら（脱退・解散）先頭のグループを出す
+	// 選んでいたグループがなくなったら（抜けた・解散した）先頭のグループを出す
 	const group = groups.find((g) => g.group_id === groupId) ?? groups[0] ?? null;
 
 	return (
