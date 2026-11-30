@@ -2,13 +2,14 @@ import { useState } from "react";
 import { useApp } from "../AppContext";
 import { Overlay } from "../ui/Overlay";
 import { CreateGroupForm } from "./CreateGroupForm";
-import { DeletedPinsSection, GroupNameSection, InviteSection, LeaveSection, MembersSection, TagsSection } from "./sections";
+import { DeletedPinsSection, DissolveSection, GroupNameSection, InviteSection, LeaveSection, MembersSection, TagsSection } from "./sections";
 
 /**
  * ③ 招待・グループ設定。
  *   左：招待するグループを選ぶ（今いるグループが最初に選ばれている）＋「＋ 新しいグループ」
  *   右：グループ名／メールで招待（権限は選ばない）／招待中の人（メンバーとは分ける：本人の判断）／
- *       メンバー（オーナー / 編集できる / 閲覧のみ）／タグ／削除済みのピン／グループを抜ける・グループを解散する
+ *       メンバー（オーナー / 編集できる / 閲覧のみ）／タグ／削除済みのピン／グループを抜ける／
+ *       いちばん下に離して、グループを解散する（ホストのみ）
  * 招待リンクは作らない（本人の判断：公開するときに認証の差し替えと一緒にやる）
  */
 export function GroupSettings({ onClose, onChanged, startCreating = false }: { onClose: () => void; onChanged: () => void; startCreating?: boolean }) {
@@ -17,6 +18,11 @@ export function GroupSettings({ onClose, onChanged, startCreating = false }: { o
 	const [creating, setCreating] = useState(startCreating || groups.length === 0);
 	// 選んでいたグループがなくなったら（抜けた・解散した）先頭のグループを出す
 	const group = groups.find((g) => g.group_id === groupId) ?? groups[0] ?? null;
+	// 抜けた・解散したグループは一覧から消える。残りがあれば先頭、なければ「新しいグループ」
+	function onGone() {
+		setGroupId(null);
+		setCreating(false);
+	}
 
 	return (
 		<Overlay title="招待・グループの設定" onClose={onClose} wide>
@@ -64,14 +70,8 @@ export function GroupSettings({ onClose, onChanged, startCreating = false }: { o
 							<MembersSection group={group} onChanged={onChanged} />
 							<TagsSection group={group} onChanged={onChanged} />
 							<DeletedPinsSection group={group} onChanged={onChanged} />
-							<LeaveSection
-								group={group}
-								onLeft={() => {
-									// 抜けたグループは一覧から消える。残りがあれば先頭、なければ「新しいグループ」
-									setGroupId(null);
-									setCreating(false);
-								}}
-							/>
+							<LeaveSection group={group} onLeft={onGone} />
+							<DissolveSection group={group} onDissolved={onGone} />
 						</div>
 					)}
 				</div>

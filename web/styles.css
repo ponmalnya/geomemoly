@@ -824,6 +824,16 @@ button:focus-visible {
 .settings-section h3 {
 	margin-top: 12px;
 }
+/* グループの解散：ほかの操作と間を空け、赤い枠で囲って分ける（#40） */
+.settings-section.danger-zone {
+	margin-top: 32px;
+	padding: 12px 16px 16px;
+	border: 1px solid var(--danger);
+	border-radius: var(--radius);
+}
+.danger-zone h2 {
+	color: var(--danger);
+}
 .list {
 	list-style: none;
 	margin: 6px 0 0;

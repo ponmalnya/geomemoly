@@ -381,7 +381,7 @@ export function DeletedPinsSection({ group, onChanged }: SectionProps) {
 	);
 }
 
-// ---- グループを抜ける・グループを解散する ----
+// ---- グループを抜ける ----
 export function LeaveSection({ group, onLeft }: { group: Group; onLeft: () => void }) {
 	const toast = useToast();
 	const { reloadGroups } = useApp();
@@ -417,18 +417,6 @@ export function LeaveSection({ group, onLeft }: { group: Group; onLeft: () => vo
 		}
 	}
 
-	async function dissolve() {
-		if (!confirm(`「${group.group_name}」を解散しますか？\nメンバー全員のピン・タグ・写真・招待が全部消え、元に戻せません。`)) return;
-		try {
-			await api("DELETE", groupPath(group.group_id));
-			toast("グループを解散しました");
-			await reloadGroups();
-			onLeft();
-		} catch (err) {
-			toast(errorMessage(err));
-		}
-	}
-
 	return (
 		<section className="settings-section">
 			<h2>このグループから</h2>
@@ -436,12 +424,36 @@ export function LeaveSection({ group, onLeft }: { group: Group; onLeft: () => vo
 				<button type="button" className="danger" onClick={leave}>
 					グループを抜ける
 				</button>
-				{group.me.is_host && (
-					<button type="button" className="danger" onClick={dissolve}>
-						グループを解散する
-					</button>
-				)}
 			</div>
+		</section>
+	);
+}
+
+// ---- グループを解散する（ホストのみ）----
+// 取り返しがつかないので、ほかの操作と離して設定画面のいちばん下に置く（本人の判断）
+export function DissolveSection({ group, onDissolved }: { group: Group; onDissolved: () => void }) {
+	const toast = useToast();
+	const { reloadGroups } = useApp();
+
+	async function dissolve() {
+		if (!confirm(`「${group.group_name}」を解散しますか？\nメンバー全員のピン・タグ・写真・招待が全部消え、元に戻せません。`)) return;
+		try {
+			await api("DELETE", groupPath(group.group_id));
+			toast("グループを解散しました");
+			await reloadGroups();
+			onDissolved();
+		} catch (err) {
+			toast(errorMessage(err));
+		}
+	}
+
+	if (!group.me.is_host) return null;
+	return (
+		<section className="settings-section danger-zone">
+			<h2>危険な操作</h2>
+			<button type="button" className="danger" onClick={dissolve}>
+				グループを解散する
+			</button>
 		</section>
 	);
 }
