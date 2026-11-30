@@ -23,7 +23,6 @@ import { GUIDE_SEEN_KEY, loadLastPin, loadString, saveLastPin, saveString } from
 import { useToast } from "./ui/Toast";
 import { useLoad } from "./useLoad";
 import { useIsNarrow } from "./useMedia";
-import { Popover } from "./ui/Popover";
 
 /**
  * 上のバーから開く画面（グループに招待、グループの設定、アカウント、自分宛ての招待）。
@@ -167,8 +166,6 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 	const narrow = useIsNarrow();
 	// スマホの全画面検索（S②）
 	const [searchOpen, setSearchOpen] = useState(false);
-	// 「写真から」：押したその場で写真を選ばせて、選んだら登録画面を開く（S③）
-	const photoInput = useRef<HTMLInputElement>(null);
 	// 使い方の説明。この端末で初めて地図の画面に入ったときに出す。閉じたら見たことにする
 	const [guideOpen, setGuideOpen] = useState(() => loadString(GUIDE_SEEN_KEY) === null);
 	function closeGuide() {
@@ -443,14 +440,9 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 						グループの設定
 					</button>
 					{canEdit && (
-						<>
-							<button type="button" onClick={() => photoInput.current?.click()}>
-								写真から
-							</button>
-							<button type="button" className="primary" onClick={() => openEditor({ mode: "create" })}>
-								＋ ピンを追加
-							</button>
-						</>
+						<button type="button" className="primary" onClick={() => openEditor({ mode: "create" })}>
+							＋ ピンを追加
+						</button>
 					)}
 					<AccountButton />
 				</header>
@@ -498,32 +490,9 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 				</div>
 				{narrow && canEdit && !draft && (
 					<div className="fab-wrap">
-						<Popover label="＋" buttonClass="fab" ariaLabel="ピンを追加" align="right" up>
-							{(close) => (
-								<div className="menu">
-									<button
-										type="button"
-										className="menu-item"
-										onClick={() => {
-											close();
-											photoInput.current?.click();
-										}}
-									>
-										写真から登録
-									</button>
-									<button
-										type="button"
-										className="menu-item"
-										onClick={() => {
-											close();
-											openEditor({ mode: "create" });
-										}}
-									>
-										場所を選んで登録
-									</button>
-								</div>
-							)}
-						</Popover>
+						<button type="button" className="fab" aria-label="ピンを追加" onClick={() => openEditor({ mode: "create" })}>
+							＋
+						</button>
 					</div>
 				)}
 				{!narrow && panelOpen && (
@@ -558,17 +527,6 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 			) : (
 				carousel
 			)}
-			<input
-				ref={photoInput}
-				type="file"
-				accept="image/jpeg,image/png,image/webp,image/*"
-				hidden
-				onChange={(e) => {
-					const file = e.target.files?.[0];
-					e.target.value = ""; // 同じ写真を選び直しても change が来るように
-					if (file) openEditor({ mode: "create", file });
-				}}
-			/>
 			{searchOpen && (
 				<MobileSearch
 					groupId={group.group_id}
