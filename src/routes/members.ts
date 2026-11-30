@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { requireHost } from "../guards";
+import { deletePendingInvitesToMemberStatement, requireHost } from "../guards";
 import { leaveStatements } from "../leave";
 import type { AppEnv } from "../types";
 import { readJson } from "../validate";
@@ -64,15 +64,19 @@ members.post("/leave", async (c) => {
 	return c.json({ dissolved: g === null, host_user_id: g?.host_user_id ?? null });
 });
 
-// メンバーを外す（ホストのみ）。自分を外すのは /leave を使う
+// メンバーを外す（ホストのみ）。自分を外すのは /leave を使う。
+// 外す人宛ての未参加の招待も同じ batch で消す（残っていると、受諾してすぐ戻れてしまう。#34）
 members.delete("/members/:userId", requireHost, async (c) => {
 	const target = c.req.param("userId");
 	if (target === c.get("user").user_id) return c.json({ error: "cannot_remove_self" }, 400);
 
-	const result = await c.env.DB.prepare("DELETE FROM members WHERE group_id = ? AND user_id = ?")
-		.bind(c.req.param("groupId"), target)
-		.run();
-	if (result.meta.changes === 0) return c.json({ error: "member_not_found" }, 404);
+	const db = c.env.DB;
+	const groupId = c.req.param("groupId")!;
+	const [, removed] = await db.batch([
+		deletePendingInvitesToMemberStatement(db, groupId, target),
+		db.prepare("DELETE FROM members WHERE group_id = ? AND user_id = ?").bind(groupId, target),
+	]);
+	if (removed!.meta.changes === 0) return c.json({ error: "member_not_found" }, 404);
 	return c.body(null, 204);
 });
 

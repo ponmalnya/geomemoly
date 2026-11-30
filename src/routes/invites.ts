@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { requirePermission } from "../guards";
+import { isMemberByMail, requirePermission } from "../guards";
 import { type AppEnv, INVITE_EXPIRE_DAYS } from "../types";
 import { userLabel } from "../user-label";
 import { readJson } from "../validate";
@@ -75,7 +75,8 @@ invites.get("/", async (c) => {
 	return c.json({ invites: results.map((r) => toResponse(r, now)) });
 });
 
-// 作成。同じグループ・同じメールにまだ使える招待があれば 409（取り消してから作り直す）
+// 作成。同じグループ・同じメールにまだ使える招待があれば 409 invite_exists（取り消してから作り直す）。
+// 今のメンバーのメール宛ても 409 already_member（自分宛ての招待を作っておいて、外されても戻れる、を防ぐ。#34）
 invites.post("/", async (c) => {
 	const body = await readJson(c.req);
 	const mail = parseMailAddress(body?.mail_address);
@@ -83,6 +84,7 @@ invites.post("/", async (c) => {
 
 	const db = c.env.DB;
 	const groupId = c.req.param("groupId")!;
+	if (await isMemberByMail(db, groupId, mail)) return c.json({ error: "already_member" }, 409);
 	const now = new Date();
 	const nowIso = now.toISOString();
 	const inviteId = crypto.randomUUID();
