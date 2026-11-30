@@ -1,12 +1,19 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ApiError, api, errorMessage, groupPath } from "../api/client";
 import type { Group, PinDetail as Pin } from "../api/types";
 import { formatDateTime, visitText } from "../format";
+import { toUploadImage } from "../photo";
+import { uploadThumbnail } from "../pin/thumbnail";
 import { useToast } from "../ui/Toast";
 
 /**
  * ピンの詳細（PC は地図の上に重なるパネル、スマホはボトムシートの中身）。
  * サムネ／名前／訪問日／タグ／メモ／登録：作成者／編集する・削除
+ *
+ * 写真がないピンも、サムネの枠は同じ大きさで出す（カルーセルの空の枠と同じ見た目）。
+ * 編集の権限があれば、その枠が「サムネを追加」のボタンになる（#41 の仮決め）：
+ *   押したその場で写真を選ぶ画面を開き、選んだら登録・編集の画面と同じように縮めて EXIF を消してから送る。
+ *   登録・編集の画面は開かない。写真の撮影日時・位置情報は使わない（立ててあるピンの場所や日付は変えない）
  */
 type Props = {
 	group: Group;
@@ -16,15 +23,20 @@ type Props = {
 	onEdit?: (pin: Pin) => void;
 	onDeleted: () => void;
 	onGone: () => void;
+	// 「サムネを追加」で送れたとき（一覧を取り直して、カルーセルにも出す）
+	onThumbnailAdded?: () => void;
 	footer?: React.ReactNode;
 };
 
-export function PinDetail({ group, pinId, reloadKey = 0, onEdit, onDeleted, onGone, footer }: Props) {
+export function PinDetail({ group, pinId, reloadKey = 0, onEdit, onDeleted, onGone, onThumbnailAdded, footer }: Props) {
 	const toast = useToast();
 	const [loaded, setLoaded] = useState<Pin | null>(null);
 	// 別のピンに切り替えた直後は、前のピンの詳細を出さない（届くまで「読み込み中」）。
 	// 同じピンを取り直しているあいだは、前の中身を出したまま
 	const pin = loaded?.pin_id === pinId ? loaded : null;
+	const fileRef = useRef<HTMLInputElement>(null);
+	// サムネを送っている最中のピン。送っているあいだに別のピンへ切り替えても、そちらは「送信中」にしない
+	const [uploadingFor, setUploadingFor] = useState<string | null>(null);
 
 	// onGone は親が描くたびに作り直すので、依存に入れると取り直しが続く。
 	// useEffectEvent で包んで、取り直さずに最新の onGone を呼ぶ
@@ -55,10 +67,55 @@ export function PinDetail({ group, pinId, reloadKey = 0, onEdit, onDeleted, onGo
 		}
 	}
 
+	async function addThumbnail(p: Pin, file: File) {
+		setUploadingFor(p.pin_id);
+		try {
+			// 登録・編集の画面と同じく、canvas で描き直して（EXIF・位置情報が消える）2MB 以下にしてから送る
+			const blob = await toUploadImage(file);
+			const saved = await uploadThumbnail(group.group_id, p.pin_id, blob);
+			// 送っているあいだに別のピンの詳細が届いていたら、そちらを残す
+			setLoaded((cur) => (cur === null || cur.pin_id === saved.pin_id ? saved : cur));
+			toast("サムネを追加しました");
+			onThumbnailAdded?.();
+		} catch (err) {
+			toast(errorMessage(err));
+		} finally {
+			setUploadingFor(null);
+		}
+	}
+
 	if (!pin) return <div className="pin-detail muted">読み込み中…</div>;
 	return (
 		<div className="pin-detail">
-			{pin.thumbnail_url && <img className="pin-detail-thumb" src={pin.thumbnail_url} alt="" />}
+			{pin.thumbnail_url ? (
+				<img className="pin-detail-thumb" src={pin.thumbnail_url} alt="" />
+			) : group.me.can_edit ? (
+				<>
+					<button
+						type="button"
+						className="pin-detail-thumb noimg add"
+						onClick={() => fileRef.current?.click()}
+						disabled={uploadingFor === pin.pin_id}
+					>
+						{uploadingFor === pin.pin_id ? "送っています…" : "サムネを追加"}
+					</button>
+					<input
+						ref={fileRef}
+						type="file"
+						accept="image/jpeg,image/png,image/webp,image/*"
+						hidden
+						onChange={(e) => {
+							const file = e.target.files?.[0];
+							e.target.value = ""; // 同じ写真を選び直しても change が来るように
+							if (file) addThumbnail(pin, file);
+						}}
+					/>
+				</>
+			) : (
+				<div className="pin-detail-thumb noimg" aria-hidden>
+					📍
+				</div>
+			)}
 			<h2>{pin.title}</h2>
 			<p className="muted">{pin.visit_date ? visitText(pin) : "訪問日なし"}</p>
 			{pin.tags.length > 0 && (
