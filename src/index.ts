@@ -15,6 +15,13 @@ import type { AppEnv } from "./types";
 export function createApp(jwks?: JWTVerifyGetKey) {
 	const app = new Hono<AppEnv>();
 
+	// /api/* の応答にも付けるセキュリティヘッダー（#35）。画面（Static Assets）のほうは public/_headers。
+	// _headers は Worker が返す応答には効かないので、ここで付ける。エラー（401 / 403 / 500）にも付くよう一番先に置く
+	app.use("/api/*", async (c, next) => {
+		await next();
+		c.header("X-Content-Type-Options", "nosniff"); // サムネなどを Content-Type どおりにだけ扱わせる
+		c.header("Content-Security-Policy", "frame-ancestors 'none'"); // iframe に入れさせない
+	});
 	// GET 以外は同じオリジンの画面からだけ（CSRF 対策。src/csrf.ts）。認証より前に見る
 	app.use("/api/*", sameOriginOnly);
 	// /api 以下は全部ログイン必須
