@@ -81,7 +81,6 @@ export function MobileSearch({ groupId, tags, onClose, onPickPin, onPickPlace }:
 						q={q}
 						pins={pins}
 						places={places}
-						placeSearchLabel="地名をもっと検索"
 						onPickPin={(p) => {
 							setRecent(pushRecent(q));
 							onPickPin(p);

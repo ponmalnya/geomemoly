@@ -11,7 +11,7 @@ import { useGroupData } from "./main/useGroupData";
 import { type LatLng, type MapHandle, MapView, type MapViewState } from "./map/MapView";
 import { type EditorStart, PinEditor } from "./pin/PinEditor";
 import { MobileSearch } from "./search/MobileSearch";
-import { UnifiedSearch } from "./search/UnifiedSearch";
+import { PinSearchBox, PlaceSearchBox } from "./search/TopBarSearch";
 import { AccountScreen } from "./settings/AccountScreen";
 import { CreateGroupForm } from "./settings/CreateGroupForm";
 import { GroupSettings } from "./settings/GroupSettings";
@@ -126,7 +126,7 @@ function NoGroupScreen({ reloadInvites }: { reloadInvites: () => void }) {
 
 /**
  * ① マップ（PC）
- *   上のバー：グループ名（切り替え）／統合検索／メンバーのアイコン
+ *   上のバー：グループ名（切り替え）／検索（登録した場所・地名の 2 つの入力欄）／メンバーのアイコン
  *   地図の上：タグのチップ。地図に重なる詳細パネル
  *   下：カルーセル（前へ / 次へ）
  *   ピンの登録・編集（② / S③）は、この画面の上に重ねて開く（閉じたら地図の位置や選択がそのまま残る）
@@ -370,7 +370,8 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 			) : (
 				<header className="topbar">
 					<GroupSwitcher groups={groups} group={group} onSwitch={switchGroup} extra={groupMenu} />
-					<UnifiedSearch groupId={group.group_id} tags={tags} onPickPin={pickSearchedPin} onPickPlace={pickPlace} />
+					<PinSearchBox groupId={group.group_id} tags={tags} onPick={pickSearchedPin} />
+					<PlaceSearchBox onPick={pickPlace} />
 					<div className="spacer" />
 					<MemberAvatars members={members} onClick={() => chrome.openSettings()} />
 					<MyInvitesButton />

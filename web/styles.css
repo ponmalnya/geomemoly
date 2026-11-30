@@ -306,14 +306,14 @@ button:focus-visible {
 	font-size: 11px;
 }
 
-/* ---- 統合検索 ---- */
-.unified-search {
+/* ---- 検索（PC は上のバーに 2 つ並べる：登録した場所 / 地名） ---- */
+.topbar-search {
 	position: relative;
 	flex: 1;
-	max-width: 520px;
-	min-width: 160px;
+	max-width: 280px;
+	min-width: 120px;
 }
-.unified-search input {
+.topbar-search input {
 	width: 100%;
 	border-radius: 999px;
 	padding-left: 14px;
@@ -333,12 +333,8 @@ button:focus-visible {
 	overflow: auto;
 	padding: 8px 4px;
 }
-.search-results section {
-	padding: 4px 8px 8px;
-}
-.search-results section + section {
-	border-top: 1px solid var(--line);
-	padding-top: 8px;
+.search-results {
+	padding: 4px 8px;
 }
 .search-section-title {
 	font-size: 12px;
