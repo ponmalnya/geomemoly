@@ -1,4 +1,4 @@
-import { createContext, type Ref, useContext, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { createContext, type Ref, useContext, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
 import { api, errorMessage } from "./api/client";
 import type { Group, MyInvite, PinDetail as PinDetailType, PinSummary, Place } from "./api/types";
 import { useApp } from "./AppContext";
@@ -180,11 +180,26 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 	const selected = selection ? byId(selection.pinId) : undefined;
 	const selectedId = selected?.pin_id ?? null;
 	const panelOpen = Boolean(selected && selection?.open);
-	const setPanelOpen = (open: boolean) => setSelection((s) => s && { ...s, open });
+
+	// スマホでシートを開け閉めしたら、地図が縮む・伸びるので、選択中のピンが見える位置に寄せ直す。
+	// 地図の大きさが変わり終わるのを待つ（250ms）。続けて開け閉めしたら、最後の 1 回だけ寄せる
+	const recenterTimer = useRef<number | undefined>(undefined);
+	function recenterAfterSheet(pin: Pick<PinSummary, "latitude" | "longitude"> | undefined) {
+		if (!narrow || !pin) return;
+		window.clearTimeout(recenterTimer.current);
+		recenterTimer.current = window.setTimeout(() => mapRef.current?.flyTo({ lat: pin.latitude, lng: pin.longitude }), 250);
+	}
+
+	function setPanelOpen(open: boolean) {
+		if (open !== panelOpen) recenterAfterSheet(selected);
+		setSelection((s) => s && { ...s, open });
+	}
 
 	// 選び直しても、詳細は開いたまま（open を渡すと開く）
 	function selectPin(pin: Pick<PinSummary, "pin_id" | "latitude" | "longitude">, opts: { open?: boolean; fly?: boolean } = {}) {
-		setSelection({ pinId: pin.pin_id, open: Boolean(opts.open) || panelOpen });
+		const open = Boolean(opts.open) || panelOpen;
+		if (open !== panelOpen) recenterAfterSheet(pin);
+		setSelection({ pinId: pin.pin_id, open });
 		if (opts.fly !== false) mapRef.current?.flyTo({ lat: pin.latitude, lng: pin.longitude });
 	}
 
@@ -244,17 +259,11 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 		mapRef.current?.flyTo({ lat: place.latitude, lng: place.longitude }, { zoom: 15 });
 	}
 
-	// スマホでシートを開け閉めしたら、地図が縮む・伸びるので、選択中のピンが見える位置に寄せ直す
-	useEffect(() => {
-		if (!narrow || !selected) return;
-		const t = window.setTimeout(() => mapRef.current?.flyTo({ lat: selected.latitude, lng: selected.longitude }), 250);
-		return () => window.clearTimeout(t);
-	}, [panelOpen, narrow]);
-
 	// Esc で詳細を閉じる
+	const closePanel = useEffectEvent(() => setPanelOpen(false));
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
-			if (e.key === "Escape" && !(e.target instanceof HTMLInputElement)) setSelection((s) => s && { ...s, open: false });
+			if (e.key === "Escape" && !(e.target instanceof HTMLInputElement)) closePanel();
 		};
 		document.addEventListener("keydown", onKey);
 		return () => document.removeEventListener("keydown", onKey);
