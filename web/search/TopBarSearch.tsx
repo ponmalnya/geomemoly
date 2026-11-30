@@ -25,14 +25,18 @@ function SearchBox({
 	const [open, setOpen] = useState(false);
 	const boxRef = useRef<HTMLFormElement>(null);
 
-	// 外を押したら閉じる
+	// 外を押したら閉じる。Tab でもう 1 つの入力欄などへ移ったときも閉じる（2 つのドロップダウンが重ならないように）
 	useEffect(() => {
 		if (!open) return;
-		const onDown = (e: PointerEvent) => {
+		const onOutside = (e: Event) => {
 			if (!boxRef.current?.contains(e.target as Node)) setOpen(false);
 		};
-		document.addEventListener("pointerdown", onDown);
-		return () => document.removeEventListener("pointerdown", onDown);
+		document.addEventListener("pointerdown", onOutside);
+		document.addEventListener("focusin", onOutside);
+		return () => {
+			document.removeEventListener("pointerdown", onOutside);
+			document.removeEventListener("focusin", onOutside);
+		};
 	}, [open]);
 
 	return (
