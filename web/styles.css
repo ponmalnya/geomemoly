@@ -765,7 +765,7 @@ button:focus-visible {
 	font-weight: 600;
 }
 
-/* ---- 重ねて開く画面（招待・設定・アカウント） ---- */
+/* ---- 重ねて開く画面（グループに招待・グループの設定・アカウント） ---- */
 .overlay {
 	position: fixed;
 	inset: 0;

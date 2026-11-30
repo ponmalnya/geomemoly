@@ -8,7 +8,8 @@ import { useLoad } from "../useLoad";
 import { extraPermissions, roleLabel } from "./role";
 
 /**
- * グループ設定（③ 招待）の中身。どれも「表示しているグループ」（今いるグループとは限らない）について出す。
+ * グループの設定の中身。どれも「表示しているグループ」（今いるグループとは限らない）について出す。
+ * 招待（InviteSection）だけは「グループに招待」の画面（今いるグループ）で使う。
  * onChanged は、地図の画面にも関わる変更（名前・タグ・ピンの復元・メンバー）のあとに呼ぶ
  */
 type SectionProps = { group: Group; onChanged: () => void };
@@ -47,7 +48,8 @@ export function GroupNameSection({ group, onChanged }: SectionProps) {
 }
 
 // ---- メールで招待（権限は選ばない：参加したときは閲覧のみ。本人の判断）＋ 招待中の人 ----
-export function InviteSection({ group }: SectionProps) {
+// 招待しても参加するまではメンバーは変わらないので、onChanged は受け取らない（招待中の人の一覧はここで取り直す）
+export function InviteSection({ group }: { group: Group }) {
 	const toast = useToast();
 	const [mail, setMail] = useState("");
 	// 招待権限がないと API は 403 forbidden（＝グループ一覧の取り直しが走る）なので、権限があるときだけ読む

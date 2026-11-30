@@ -16,6 +16,7 @@ import { PinSearchBox, PlaceSearchBox } from "./search/TopBarSearch";
 import { AccountScreen } from "./settings/AccountScreen";
 import { CreateGroupForm } from "./settings/CreateGroupForm";
 import { GroupSettings } from "./settings/GroupSettings";
+import { InviteScreen } from "./settings/InviteScreen";
 import { MyInvitesList } from "./settings/MyInvites";
 import { Overlay } from "./ui/Overlay";
 import { GUIDE_SEEN_KEY, loadLastPin, loadString, saveLastPin, saveString } from "./storage";
@@ -25,11 +26,13 @@ import { useIsNarrow } from "./useMedia";
 import { Popover } from "./ui/Popover";
 
 /**
- * 上のバーから開く画面（招待・グループ設定、アカウント、自分宛ての招待）。
+ * 上のバーから開く画面（グループに招待、グループの設定、アカウント、自分宛ての招待）。
  * グループを切り替えると地図の画面は作り直す（key）ので、これらはその外側で持つ
  */
 type Chrome = {
 	openSettings: (opts?: { creating?: boolean }) => void;
+	// 今いるグループに招待する画面。招待できる人にだけボタンを出す
+	openGroupInvite: () => void;
 	openAccount: () => void;
 	openInvites: () => void;
 	myInvites: MyInvite[];
@@ -39,7 +42,7 @@ const useChrome = () => useContext(ChromeContext)!;
 
 const loadMyInvites = () => api<{ invites: MyInvite[] }>("GET", "/api/invites");
 
-type OverlayKind = { kind: "settings"; creating?: boolean } | { kind: "account" } | { kind: "invites" } | null;
+type OverlayKind = { kind: "settings"; creating?: boolean } | { kind: "groupInvite" } | { kind: "account" } | { kind: "invites" } | null;
 
 /**
  * ログイン・登録が済んだあとの画面。グループがなければ案内（作る・招待に参加する）だけ出す
@@ -53,6 +56,7 @@ export function MainScreen() {
 
 	const chrome: Chrome = {
 		openSettings: (opts) => setOverlay({ kind: "settings", creating: opts?.creating }),
+		openGroupInvite: () => setOverlay({ kind: "groupInvite" }),
 		openAccount: () => setOverlay({ kind: "account" }),
 		openInvites: () => {
 			invites.reload();
@@ -74,6 +78,7 @@ export function MainScreen() {
 				// 設定画面でグループの中身（タグ・ピン・メンバー）を変えたら、地図の画面に取り直させる
 				<GroupSettings onClose={close} onChanged={() => mapScreen.current?.reloadAll()} startCreating={overlay.creating} />
 			)}
+			{overlay?.kind === "groupInvite" && group && <InviteScreen group={group} onClose={close} />}
 			{overlay?.kind === "account" && <AccountScreen onClose={close} />}
 			{overlay?.kind === "invites" && (
 				<Overlay title="自分宛ての招待" onClose={close}>
@@ -319,6 +324,18 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 			>
 				＋ 新しいグループ
 			</button>
+			{narrow && group.me.can_invite && (
+				<button
+					type="button"
+					className="menu-item"
+					onClick={() => {
+						close();
+						chrome.openGroupInvite();
+					}}
+				>
+					グループに招待
+				</button>
+			)}
 			<button
 				type="button"
 				className="menu-item"
@@ -417,6 +434,11 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 					<div className="spacer" />
 					<MemberAvatars members={members} onClick={() => chrome.openSettings()} />
 					<MyInvitesButton />
+					{group.me.can_invite && (
+						<button type="button" onClick={chrome.openGroupInvite}>
+							グループに招待
+						</button>
+					)}
 					<button type="button" onClick={() => chrome.openSettings()}>
 						グループの設定
 					</button>
