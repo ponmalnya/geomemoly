@@ -98,6 +98,18 @@ export const requireHost = createMiddleware<AppEnv>(async (c, next) => {
  * 散らさないため（HANDOFF §5）、ルート（members.ts / invites.ts）からはこの関数を呼ぶだけにする。
  */
 
+// そのグループに、このメールアドレスのユーザーが今メンバーとしているか（mail は小文字にそろえたもの）
+export async function isMemberByMail(db: D1Database, groupId: string, mail: string): Promise<boolean> {
+	const row = await db
+		.prepare(
+			`SELECT 1 FROM members m JOIN users u ON u.user_id = m.user_id
+			  WHERE m.group_id = ? AND u.mail_address = ?`,
+		)
+		.bind(groupId, mail)
+		.first();
+	return row !== null;
+}
+
 /**
  * メンバーを外すときに、同じ batch に入れる文。そのグループの、外される人のメール宛ての
  * 未参加（is_accepted = 0）の招待を消す。期限切れのものも消す（どうせ使えないので。仮決め）。

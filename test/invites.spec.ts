@@ -83,6 +83,41 @@ describe("招待の作成", () => {
 	});
 });
 
+describe("メンバー宛ての招待（#34）", () => {
+	it("招待権限のある人が自分宛ての招待を作ろうとしても 409 already_member。外されたあと戻る手段は残らない", async () => {
+		const host = await registerUser("host");
+		const x = await registerUser("x");
+		const g = await createGroup(host.email);
+		await addMember(g, x.user_id, { can_invite: true });
+
+		const inv = await api(x.email, "POST", `/api/groups/${g}/invites`, { mail_address: x.email });
+		expect(inv.status).toBe(409);
+		expect(await inv.json()).toEqual({ error: "already_member" });
+
+		expect((await api(host.email, "DELETE", `/api/groups/${g}/members/${x.user_id}`)).status).toBe(204);
+		expect((await api(x.email, "GET", "/api/invites")).status).toBe(200);
+		expect((await (await api(x.email, "GET", "/api/invites")).json<{ invites: unknown[] }>()).invites).toEqual([]);
+		expect((await api(x.email, "GET", `/api/groups/${g}`)).status).toBe(403);
+	});
+
+	it("ほかのメンバー宛て（大文字で書いても）も 409。招待の行はできない", async () => {
+		const { host, viewer, g } = await setup();
+		const res = await api(host.email, "POST", `/api/groups/${g}/invites`, { mail_address: viewer.email.toUpperCase() });
+		expect(res.status).toBe(409);
+		expect(await res.json()).toEqual({ error: "already_member" });
+		const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM invites WHERE group_id = ?").bind(g).first<{ n: number }>();
+		expect(row!.n).toBe(0);
+	});
+
+	it("他のグループのメンバーなら招待できる / 抜けたあとなら招待できる", async () => {
+		const { host, viewer, g } = await setup();
+		const g2 = await createGroup(host.email, "g2");
+		await invite(host.email, g2, viewer.email);
+		await api(viewer.email, "POST", `/api/groups/${g}/leave`);
+		await invite(host.email, g, viewer.email);
+	});
+});
+
 describe("招待の一覧", () => {
 	it("招待権限が必要。新しい順で、状態（pending / expired / accepted）が付く", async () => {
 		const { host, inviter, viewer, g } = await setup();
@@ -213,7 +248,13 @@ describe("自分宛ての招待・参加", () => {
 
 	it("すでにメンバーなら 409 already_member で、招待は未参加のまま", async () => {
 		const { host, viewer, g } = await setup();
-		const inv = await invite(host.email, g, viewer.email);
+		// メンバー宛ての招待は API では作れない（#34）ので、DB に直接入れる（#34 より前に作られた招待・同時に参加された場合の代わり）
+		const inv = { invite_id: crypto.randomUUID() };
+		await env.DB.prepare(
+			"INSERT INTO invites (invite_id, group_id, mail_address, invited_by, expire_date) VALUES (?, ?, ?, ?, '2999-01-01T00:00:00.000Z')",
+		)
+			.bind(inv.invite_id, g, viewer.email, host.user_id)
+			.run();
 		expect(await myList(viewer.email)).toEqual([]); // メンバーのグループの招待は一覧に出ない
 		const res = await api(viewer.email, "POST", `/api/invites/${inv.invite_id}/accept`);
 		expect(res.status).toBe(409);
