@@ -1,4 +1,4 @@
-import { type DragEvent, type FormEvent, useEffect, useRef, useState } from "react";
+import { type DragEvent, type FormEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 import { api, errorMessage, groupPath } from "../api/client";
 import type { Group, PinDetail, PinSummary, Place, ReversePlace, Tag } from "../api/types";
 import { type LatLng, type MapHandle, MapView, type MapViewState } from "../map/MapView";
@@ -74,15 +74,11 @@ export function PinEditor({ group, tags, pins, start, initialView, reloadTags, o
 	const [upload, setUpload] = useState<Blob | null>(null);
 	const [preview, setPreview] = useState<string | null>(editing?.thumbnail_url ?? null);
 	const [removeThumb, setRemoveThumb] = useState(false);
-	const [photoBusy, setPhotoBusy] = useState(false);
+	// 「写真から」で開いたときは、最初から読み込み中にしておく（下の effect ですぐ読み始めるので）
+	const [photoBusy, setPhotoBusy] = useState(start.mode === "create" && Boolean(start.file));
 	const [suggestion, setSuggestion] = useState<PhotoSuggestion>(null);
 	const [dragOver, setDragOver] = useState(false);
 	const [saving, setSaving] = useState(false);
-
-	// 「写真から」で開いたときは、その写真を読む
-	useEffect(() => {
-		if (start.mode === "create" && start.file) takePhoto(start.file);
-	}, []);
 
 	// 作った blob の URL は使い終わったら捨てる
 	useEffect(
@@ -151,6 +147,16 @@ export function PinEditor({ group, tags, pins, start, initialView, reloadTags, o
 			setPhotoBusy(false);
 		}
 	}
+
+	// 「写真から」で開いたときは、その写真を読む（開いたときの 1 回だけ。
+	// start は開いているあいだ変わらない。takePhoto は描くたびに変わるので useEffectEvent で包む）
+	const readStartPhoto = useEffectEvent(() => {
+		if (start.mode === "create" && start.file) takePhoto(start.file);
+	});
+	useEffect(() => {
+		// eslint-disable-next-line react-hooks/set-state-in-effect -- 写真は開いたときに読み始めるしかない。最初の setPhotoBusy(true) は初期値と同じで、ほかの setState は await のあと
+		readStartPhoto();
+	}, []);
 
 	function onFiles(files: FileList | null) {
 		const file = files?.[0];
