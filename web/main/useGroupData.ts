@@ -28,7 +28,8 @@ export function useGroupData(group: Group) {
 			for (const id of ids) params.append("tag", id);
 			const qs = params.toString();
 			const res = await api<{ pins: PinSummary[] }>("GET", `${groupPath(groupId, "pins")}${qs ? `?${qs}` : ""}`);
-			if (seq !== loadSeq.current) return res.pins;
+			// あとから別の読み込みが走っていたら、この結果は使わない（null を返す）
+			if (seq !== loadSeq.current) return null;
 			setPins(res.pins);
 			if (opts.fit) setFitKey((k) => k + 1);
 			return res.pins;

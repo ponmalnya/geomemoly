@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { api } from "./api/client";
 import type { Group, MyInvite, PinDetail as PinDetailType, PinSummary, Place } from "./api/types";
 import { useApp } from "./AppContext";
@@ -143,8 +143,8 @@ function MapScreen({ group }: { group: Group }) {
 	const data = useGroupData(group);
 	const { pins, tags, tagIds, members, fitKey } = data;
 	const mapRef = useRef<MapHandle>(null);
-	const [selectedId, setSelectedId] = useState<string | null>(null);
-	const [panelOpen, setPanelOpen] = useState(false);
+	// 選んでいるピンと、その詳細を開いているか
+	const [selection, setSelection] = useState<{ pinId: string; open: boolean } | null>(null);
 	// 編集のあとなどに増やして、詳細を取り直す
 	const [detailKey, setDetailKey] = useState(0);
 	// 地名検索で選んだ場所・地図を押した場所（仮のピン）。ここから「ピンを立てる」へ
@@ -174,41 +174,40 @@ function MapScreen({ group }: { group: Group }) {
 		// pins は fitKey と同時に変わる。pins だけ変わったとき（編集のあとなど）は合わせない
 	}, [fitKey]);
 
-	// 絞り込みを解いた直後など、一覧が届く前に選んだピンを消さないため
-	const pendingSelect = useRef(false);
-
-	// 選んでいたピンが一覧から消えたら（削除・絞り込み）選択を外す
-	useEffect(() => {
-		if (selectedId && !pins.some((p) => p.pin_id === selectedId) && !pendingSelect.current) {
-			setSelectedId(null);
-			setPanelOpen(false);
-		}
-	}, [pins, selectedId]);
-
-	const selectPin = useCallback(
-		(pin: Pick<PinSummary, "pin_id" | "latitude" | "longitude">, opts: { open?: boolean; fly?: boolean } = {}) => {
-			setSelectedId(pin.pin_id);
-			if (opts.open) setPanelOpen(true);
-			if (opts.fly !== false) mapRef.current?.flyTo({ lat: pin.latitude, lng: pin.longitude });
-		},
-		[],
-	);
-
 	const byId = (id: string) => pins.find((p) => p.pin_id === id);
 
-	// 登録した場所の検索結果を選んだ：タグの絞り込みは「すべて」に戻して、そのピンを選ぶ
+	// 一覧にないピン（削除した・絞り込みで外れた・一覧がまだ届いていない）は、選んでいない扱いにする。
+	// 詳細も閉じている扱い
+	const selected = selection ? byId(selection.pinId) : undefined;
+	const selectedId = selected?.pin_id ?? null;
+	const panelOpen = Boolean(selected && selection?.open);
+	const setPanelOpen = (open: boolean) => setSelection((s) => s && { ...s, open });
+
+	// 選び直しても、詳細は開いたまま（open を渡すと開く）
+	function selectPin(pin: Pick<PinSummary, "pin_id" | "latitude" | "longitude">, opts: { open?: boolean; fly?: boolean } = {}) {
+		setSelection({ pinId: pin.pin_id, open: Boolean(opts.open) || panelOpen });
+		if (opts.fly !== false) mapRef.current?.flyTo({ lat: pin.latitude, lng: pin.longitude });
+	}
+
+	// 取り直した一覧に、選んでいたピンがなければ選択を外す。
+	// 外しておかないと、あとで絞り込みを戻したときに、前に選んでいたピンがまた選ばれて詳細が開く
+	function dropSelectionIfGone(next: PinSummary[]) {
+		setSelection((s) => (s && next.some((p) => p.pin_id === s.pinId) ? s : null));
+	}
+
+	// 登録した場所の検索結果を選んだ：タグの絞り込みは「すべて」に戻して、そのピンを選ぶ。
+	// 一覧が届く前に選んでも、届いた時点で選ばれた状態になる（選択は一覧から引き直すので）
 	async function pickSearchedPin(pin: PinSummary) {
 		setDraft(null);
-		if (tagIds.length > 0) {
-			pendingSelect.current = true;
-			try {
-				await data.setTagIds([], { fit: false });
-			} finally {
-				pendingSelect.current = false;
-			}
-		}
+		if (tagIds.length > 0) await data.setTagIds([], { fit: false });
 		setSearchOpen(false);
 		selectPin(pin, { open: !narrow });
+	}
+
+	// タグの絞り込みを変えた
+	async function changeTags(ids: string[]) {
+		const next = await data.setTagIds(ids);
+		if (next) dropSelectionIfGone(next);
 	}
 
 	function openEditor(start: EditorStart) {
@@ -220,8 +219,10 @@ function MapScreen({ group }: { group: Group }) {
 		setEditor(null);
 		toast(message);
 		setDetailKey((k) => k + 1);
-		await data.reloadPins();
+		const next = await data.reloadPins();
 		selectPin(pin, { open: true });
+		// 絞り込み中に、タグを変えて一覧から外れたとき
+		if (next) dropSelectionIfGone(next);
 	}
 
 	function pickPlace(place: Place) {
@@ -231,7 +232,6 @@ function MapScreen({ group }: { group: Group }) {
 	}
 
 	// スマホでシートを開け閉めしたら、地図が縮む・伸びるので、選択中のピンが見える位置に寄せ直す
-	const selected = selectedId ? byId(selectedId) : undefined;
 	useEffect(() => {
 		if (!narrow || !selected) return;
 		const t = window.setTimeout(() => mapRef.current?.flyTo({ lat: selected.latitude, lng: selected.longitude }), 250);
@@ -241,7 +241,7 @@ function MapScreen({ group }: { group: Group }) {
 	// Esc で詳細を閉じる
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
-			if (e.key === "Escape" && !(e.target instanceof HTMLInputElement)) setPanelOpen(false);
+			if (e.key === "Escape" && !(e.target instanceof HTMLInputElement)) setSelection((s) => s && { ...s, open: false });
 		};
 		document.addEventListener("keydown", onKey);
 		return () => document.removeEventListener("keydown", onKey);
@@ -292,20 +292,18 @@ function MapScreen({ group }: { group: Group }) {
 		</>
 	);
 
-	const detail = selectedId && (
+	const detail = selected && (
 		<PinDetail
 			group={group}
-			pinId={selectedId}
+			pinId={selected.pin_id}
 			reloadKey={detailKey}
 			onEdit={(pin) => openEditor({ mode: "edit", pin })}
 			onDeleted={() => {
-				setPanelOpen(false);
-				setSelectedId(null);
+				setSelection(null);
 				data.reloadPins();
 			}}
 			onGone={() => {
-				setPanelOpen(false);
-				setSelectedId(null);
+				setSelection(null);
 				data.reloadPins();
 			}}
 			footer={
@@ -399,7 +397,7 @@ function MapScreen({ group }: { group: Group }) {
 					</div>
 				)}
 				<div className="map-overlay-top">
-					<TagChips tags={tags} selected={tagIds} onChange={(ids) => data.setTagIds(ids)} />
+					<TagChips tags={tags} selected={tagIds} onChange={changeTags} />
 				</div>
 				{narrow && canEdit && !draft && (
 					<div className="fab-wrap">
@@ -431,7 +429,7 @@ function MapScreen({ group }: { group: Group }) {
 						</Popover>
 					</div>
 				)}
-				{!narrow && panelOpen && selectedId && (
+				{!narrow && panelOpen && (
 					<aside className="detail-panel" aria-label="ピンの詳細">
 						<button type="button" className="icon close" aria-label="閉じる" onClick={() => setPanelOpen(false)}>
 							×
@@ -442,7 +440,7 @@ function MapScreen({ group }: { group: Group }) {
 			</div>
 			{narrow ? (
 				<BottomSheet
-					expanded={panelOpen && Boolean(selectedId)}
+					expanded={panelOpen}
 					onExpandedChange={setPanelOpen}
 					canExpand={Boolean(selectedId)}
 					collapsed={
