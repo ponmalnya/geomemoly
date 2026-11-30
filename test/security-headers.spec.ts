@@ -43,7 +43,7 @@ describe("/api/* のセキュリティヘッダー（#35）", () => {
 		const pin = await (await api(u.email, "POST", `/api/groups/${g}/pins`, { title: "t", latitude: 1, longitude: 1 })).json<{ pin_id: string }>();
 		const path = `/api/groups/${g}/pins/${pin.pin_id}/thumbnail`;
 		const devEnv = { ...env, DEV_USER_EMAIL: u.email, ACCESS_TEAM_DOMAIN: undefined, ACCESS_AUD: undefined };
-		const put = await createApp().fetch(new Request(`http://localhost${path}`, { method: "PUT", body: JPEG, headers: { "Content-Type": "image/jpeg" } }), devEnv);
+		const put = await createApp().fetch(new Request(`http://localhost${path}`, { method: "PUT", body: JPEG, headers: { "Content-Type": "image/jpeg", "Sec-Fetch-Site": "same-origin" } }), devEnv);
 		expect(put.status).toBe(204);
 		const res = await createApp().fetch(new Request(`http://localhost${path}`), devEnv);
 		expect(res.status).toBe(200);
