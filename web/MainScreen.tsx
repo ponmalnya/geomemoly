@@ -35,6 +35,8 @@ type Chrome = {
 const ChromeContext = createContext<Chrome | null>(null);
 const useChrome = () => useContext(ChromeContext)!;
 
+const loadMyInvites = () => api<{ invites: MyInvite[] }>("GET", "/api/invites");
+
 type OverlayKind = { kind: "settings"; creating?: boolean } | { kind: "account" } | { kind: "invites" } | null;
 
 /**
@@ -44,7 +46,7 @@ export function MainScreen() {
 	const { group } = useApp();
 	const [overlay, setOverlay] = useState<OverlayKind>(null);
 	const mapScreen = useRef<MapScreenHandle>(null);
-	const invites = useLoad(() => api<{ invites: MyInvite[] }>("GET", "/api/invites"), []);
+	const invites = useLoad(loadMyInvites);
 	const myInvites = invites.data?.invites ?? [];
 
 	const chrome: Chrome = {
