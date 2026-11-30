@@ -11,6 +11,27 @@ type Member = {
 	can_invite: boolean;
 };
 
+// 招待を DB に直接入れる（API はメンバー宛ての招待を作らせないので。#34 より前に作られた招待の代わり）
+async function insertInvite(
+	groupId: string,
+	mail: string,
+	invitedBy: string,
+	opts: { expired?: boolean; accepted?: boolean } = {},
+) {
+	const inviteId = crypto.randomUUID();
+	const expire = opts.expired ? "2000-01-01T00:00:00.000Z" : new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+	await env.DB.prepare(
+		`INSERT INTO invites (invite_id, group_id, mail_address, invited_by, expire_date, is_accepted)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+	)
+		.bind(inviteId, groupId, mail, invitedBy, expire, opts.accepted ? 1 : 0)
+		.run();
+	return inviteId;
+}
+
+const inviteExists = async (inviteId: string) =>
+	(await env.DB.prepare("SELECT 1 FROM invites WHERE invite_id = ?").bind(inviteId).first()) !== null;
+
 const hostOf = async (groupId: string) =>
 	(await env.DB.prepare("SELECT host_user_id FROM groups WHERE group_id = ?").bind(groupId).first<{ host_user_id: string }>())
 		?.host_user_id ?? null;
@@ -114,6 +135,50 @@ describe("メンバー除外", () => {
 		await addMember(g, a.user_id, { can_edit: true, can_delete: true, can_invite: true });
 		await addMember(g, b.user_id);
 		expect((await api(a.email, "DELETE", `/api/groups/${g}/members/${b.user_id}`)).status).toBe(403);
+	});
+
+	it("外した人宛ての招待中の招待は消えるので、受諾して戻ることはできない（#34）", async () => {
+		const host = await registerUser("host");
+		const x = await registerUser("x");
+		const g = await createGroup(host.email);
+		await addMember(g, x.user_id, { can_invite: true });
+		const pending = await insertInvite(g, x.email, x.user_id);
+
+		expect((await api(host.email, "DELETE", `/api/groups/${g}/members/${x.user_id}`)).status).toBe(204);
+		expect(await inviteExists(pending)).toBe(false);
+		const acc = await api(x.email, "POST", `/api/invites/${pending}/accept`);
+		expect(acc.status).toBe(404);
+		expect((await api(x.email, "GET", `/api/groups/${g}`)).status).toBe(403);
+	});
+
+	it("消すのはそのグループの、外した人宛ての未参加の招待だけ（期限切れも消す。参加済み・他の人宛て・他グループは残す）", async () => {
+		const host = await registerUser("host");
+		const x = await registerUser("x");
+		const y = await registerUser("y");
+		const g = await createGroup(host.email);
+		const g2 = await createGroup(host.email, "g2");
+		await addMember(g, x.user_id);
+		await addMember(g, y.user_id);
+		const expired = await insertInvite(g, x.email, host.user_id, { expired: true });
+		const accepted = await insertInvite(g, x.email, host.user_id, { accepted: true });
+		const toY = await insertInvite(g, y.email, host.user_id);
+		const otherGroup = await insertInvite(g2, x.email, host.user_id);
+
+		expect((await api(host.email, "DELETE", `/api/groups/${g}/members/${x.user_id}`)).status).toBe(204);
+		expect(await inviteExists(expired)).toBe(false);
+		expect(await inviteExists(accepted)).toBe(true);
+		expect(await inviteExists(toY)).toBe(true);
+		expect(await inviteExists(otherGroup)).toBe(true);
+	});
+
+	it("メンバーでない人を指定したら 404 で、その人宛ての招待は消さない", async () => {
+		const host = await registerUser("host");
+		const outsider = await registerUser("outsider");
+		const g = await createGroup(host.email);
+		const inv = await insertInvite(g, outsider.email, host.user_id);
+		const res = await api(host.email, "DELETE", `/api/groups/${g}/members/${outsider.user_id}`);
+		expect(res.status).toBe(404);
+		expect(await inviteExists(inv)).toBe(true);
 	});
 
 	it("ホストが自分を外そうとしたら 400（脱退を使う）", async () => {

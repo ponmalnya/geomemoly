@@ -91,3 +91,29 @@ export const requireHost = createMiddleware<AppEnv>(async (c, next) => {
 	if (!c.get("member").is_host) return c.json({ error: "forbidden" }, 403);
 	await next();
 });
+
+/*
+ * メールアドレスとユーザーを結びつける処理（招待まわり、#34）。
+ * 公開時に認証基盤を差し替えるとき、メールでユーザーを引くところを auth.ts / guards.ts / me.ts の外に
+ * 散らさないため（HANDOFF §5）、ルート（members.ts / invites.ts）からはこの関数を呼ぶだけにする。
+ */
+
+/**
+ * メンバーを外すときに、同じ batch に入れる文。そのグループの、外される人のメール宛ての
+ * 未参加（is_accepted = 0）の招待を消す。期限切れのものも消す（どうせ使えないので。仮決め）。
+ * 参加済みの招待は記録として残す。
+ *
+ * 外される人が今メンバーでなければ何もしない（EXISTS で見る）。members を消す文より前に置くこと
+ * （後ろに置くと、members が消えたあとなので EXISTS が常に偽になる）。
+ * これがないと、招待権限のある人が自分宛ての招待を作っておけば、外されても受諾で戻れてしまう。
+ */
+export function deletePendingInvitesToMemberStatement(db: D1Database, groupId: string, userId: string): D1PreparedStatement {
+	return db
+		.prepare(
+			`DELETE FROM invites
+			  WHERE group_id = ?1 AND is_accepted = 0
+			    AND mail_address = (SELECT mail_address FROM users WHERE user_id = ?2)
+			    AND EXISTS (SELECT 1 FROM members WHERE group_id = ?1 AND user_id = ?2)`,
+		)
+		.bind(groupId, userId);
+}
