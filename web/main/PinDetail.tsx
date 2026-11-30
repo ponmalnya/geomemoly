@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { ApiError, api, errorMessage, groupPath } from "../api/client";
 import type { Group, PinDetail as Pin } from "../api/types";
 import { formatDateTime, visitText } from "../format";
@@ -21,22 +21,27 @@ type Props = {
 
 export function PinDetail({ group, pinId, reloadKey = 0, onEdit, onDeleted, onGone, footer }: Props) {
 	const toast = useToast();
-	const [pin, setPin] = useState<Pin | null>(null);
+	const [loaded, setLoaded] = useState<Pin | null>(null);
+	// 別のピンに切り替えた直後は、前のピンの詳細を出さない（届くまで「読み込み中」）。
+	// 同じピンを取り直しているあいだは、前の中身を出したまま
+	const pin = loaded?.pin_id === pinId ? loaded : null;
+
+	// onGone は親が描くたびに作り直すので、依存に入れると取り直しが続く。
+	// useEffectEvent で包んで、取り直さずに最新の onGone を呼ぶ
+	const gone = useEffectEvent(onGone);
 
 	useEffect(() => {
 		let alive = true;
-		setPin((p) => (p?.pin_id === pinId ? p : null));
 		api<Pin>("GET", groupPath(group.group_id, "pins", pinId))
-			.then((p) => alive && setPin(p))
+			.then((p) => alive && setLoaded(p))
 			.catch((err) => {
 				if (!alive) return;
 				toast(errorMessage(err));
-				if (err instanceof ApiError && err.code === "pin_not_found") onGone();
+				if (err instanceof ApiError && err.code === "pin_not_found") gone();
 			});
 		return () => {
 			alive = false;
 		};
-		// onGone は毎回変わるので入れない（ピンが変わったときだけ取り直す）
 	}, [group.group_id, pinId, reloadKey, toast]);
 
 	async function remove(p: Pin) {
