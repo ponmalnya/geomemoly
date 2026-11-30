@@ -41,3 +41,6 @@ export const CURRENT_GROUP_KEY = "currentGroupId";
 const lastPinKey = (groupId: string) => `lastPin.${groupId}`;
 export const loadLastPin = (groupId: string) => loadString(lastPinKey(groupId));
 export const saveLastPin = (groupId: string, pinId: string | null) => saveString(lastPinKey(groupId), pinId);
+
+// 使い方の説明を見たか（端末ごと。初めて地図の画面に入ったときだけ出す）
+export const GUIDE_SEEN_KEY = "guideSeen";
