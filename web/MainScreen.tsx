@@ -132,7 +132,7 @@ function NoGroupScreen({ reloadInvites }: { reloadInvites: () => void }) {
  *   ピンの登録・編集（② / S③）は、この画面の上に重ねて開く（閉じたら地図の位置や選択がそのまま残る）
  *
  * S① スマホ（幅 767px 以下）
- *   上：グループ名・統合検索（押すと S② 全画面検索）。地図の上にタグのチップ
+ *   上：グループ名・「検索」（押すと S② 全画面検索。登録した場所・地名の 2 つの入力欄）。地図の上にタグのチップ
  *   下：ボトムシート（閉：カルーセルと選択中のピン名・「〜の詳細を見る」、開：詳細・「地図に戻る」）
  *   「ピンを追加」の丸ボタン（FAB）は地図の右下。シートの高さが変わると一緒に動く
  */
@@ -363,7 +363,7 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 				<header className="topbar">
 					<GroupSwitcher groups={groups} group={group} onSwitch={switchGroup} extra={groupMenu} />
 					<button type="button" className="search-button" onClick={() => setSearchOpen(true)}>
-						<span aria-hidden>⌕</span> 登録した場所・地名を検索
+						<span aria-hidden>⌕</span> 検索
 					</button>
 					<MyInvitesButton />
 				</header>

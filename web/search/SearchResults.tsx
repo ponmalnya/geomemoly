@@ -108,33 +108,3 @@ export function PlaceResults({
 		</div>
 	);
 }
-
-/**
- * スマホの全画面検索の結果（2 段）。入力欄を分けたら消す
- */
-export function SearchResults({
-	q,
-	pins,
-	places,
-	onPickPin,
-	onPickPlace,
-}: {
-	q: string;
-	pins: { results: PinSummary[]; loading: boolean; error: string | null };
-	places: ReturnType<typeof usePlaceSearch>;
-	onPickPin: (pin: PinSummary) => void;
-	onPickPlace: (place: Place) => void;
-}) {
-	return (
-		<div>
-			<section>
-				<h3 className="search-section-title">登録した場所</h3>
-				<PinResults q={q} pins={pins} onPick={onPickPin} />
-			</section>
-			<section>
-				<h3 className="search-section-title">地名（新しくピンを立てる）</h3>
-				<PlaceResults q={q} places={places} onSearch={() => places.search(q)} onPick={onPickPlace} buttonClass="small" />
-			</section>
-		</div>
-	);
-}
