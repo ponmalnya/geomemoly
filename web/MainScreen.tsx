@@ -8,7 +8,7 @@ import { PinDetail } from "./main/PinDetail";
 import { TagChips } from "./main/TagChips";
 import { GroupSwitcher, MemberAvatars } from "./main/TopBarParts";
 import { useGroupData } from "./main/useGroupData";
-import { type LatLng, type MapHandle, MapView } from "./map/MapView";
+import { type LatLng, type MapHandle, MapView, type MapViewState } from "./map/MapView";
 import { type EditorStart, PinEditor } from "./pin/PinEditor";
 import { MobileSearch } from "./search/MobileSearch";
 import { UnifiedSearch } from "./search/UnifiedSearch";
@@ -154,8 +154,8 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 	const [detailKey, setDetailKey] = useState(0);
 	// 地名検索で選んだ場所・地図を押した場所（仮のピン）。ここから「ピンを立てる」へ
 	const [draft, setDraft] = useState<(LatLng & { label?: string }) | null>(null);
-	// ピンの登録・編集の画面（null なら閉じている）
-	const [editor, setEditor] = useState<EditorStart | null>(null);
+	// ピンの登録・編集の画面（null なら閉じている）。view は開いたときの地図の表示（同じ位置で開く）
+	const [editor, setEditor] = useState<{ start: EditorStart; view: MapViewState } | null>(null);
 	const canEdit = group.me.can_edit;
 	const narrow = useIsNarrow();
 	// スマホの全画面検索（S②）
@@ -242,7 +242,7 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 
 	function openEditor(start: EditorStart) {
 		setDraft(null);
-		setEditor(start);
+		setEditor({ start, view: mapRef.current?.getView() ?? { lat: 36.5, lng: 137.5, zoom: 5 } });
 	}
 
 	async function onSaved(pin: PinDetailType, message: string) {
@@ -510,8 +510,8 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 					group={group}
 					tags={tags}
 					pins={pins}
-					start={editor}
-					initialView={mapRef.current?.getView() ?? { lat: 36.5, lng: 137.5, zoom: 5 }}
+					start={editor.start}
+					initialView={editor.view}
 					reloadTags={data.reloadTags}
 					onCancel={() => setEditor(null)}
 					onSaved={onSaved}
