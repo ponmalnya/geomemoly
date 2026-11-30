@@ -1,7 +1,27 @@
+import { HTTPException } from "hono/http-exception";
+
 // リクエストボディのチェックで共通に使う小物
 
-// body を JSON として読む。読めなければ null
-export async function readJson(req: { json: () => Promise<unknown> }): Promise<Record<string, unknown> | null> {
+// Content-Type が application/json か（"application/json; charset=utf-8" なども可。大文字小文字は見ない）
+export function isJsonContentType(value: string | null | undefined): boolean {
+	if (!value) return false;
+	return value.split(";")[0]!.trim().toLowerCase() === "application/json";
+}
+
+/**
+ * body を JSON として読む。読めなければ null。
+ * Content-Type が application/json でなければ 415 unsupported_media_type を投げる（#33）。
+ * text/plain やボディだけの fetch は、他のサイトのフォームや no-cors の fetch からでも送れるので、
+ * JSON を受けるルートでは受け付けない。JSON を読むルートは全部ここを通すので、ルートごとに書き足さなくていい。
+ * 投げた例外は src/index.ts の onError がそのままレスポンスにする
+ */
+export async function readJson(req: {
+	header: (name: string) => string | undefined;
+	json: () => Promise<unknown>;
+}): Promise<Record<string, unknown> | null> {
+	if (!isJsonContentType(req.header("Content-Type"))) {
+		throw new HTTPException(415, { res: Response.json({ error: "unsupported_media_type" }, { status: 415 }) });
+	}
 	const body = await req.json().catch(() => null);
 	if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
 	return body as Record<string, unknown>;

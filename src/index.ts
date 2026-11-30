@@ -1,7 +1,9 @@
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import type { JWTVerifyGetKey } from "jose";
 import { accessAuth } from "./auth";
 import { runCleanup } from "./cleanup";
+import { sameOriginOnly } from "./csrf";
 import { geocode } from "./routes/geocode";
 import { groups } from "./routes/groups";
 import { me } from "./routes/me";
@@ -20,6 +22,8 @@ export function createApp(jwks?: JWTVerifyGetKey) {
 		c.header("X-Content-Type-Options", "nosniff"); // サムネなどを Content-Type どおりにだけ扱わせる
 		c.header("Content-Security-Policy", "frame-ancestors 'none'"); // iframe に入れさせない
 	});
+	// GET 以外は同じオリジンの画面からだけ（CSRF 対策。src/csrf.ts）。認証より前に見る
+	app.use("/api/*", sameOriginOnly);
 	// /api 以下は全部ログイン必須
 	app.use("/api/*", accessAuth(jwks));
 	app.route("/api/me", me);
@@ -32,6 +36,8 @@ export function createApp(jwks?: JWTVerifyGetKey) {
 
 	app.notFound((c) => c.json({ error: "not_found" }, 404));
 	app.onError((err, c) => {
+		// readJson の 415 など、意図して返すエラー
+		if (err instanceof HTTPException) return err.getResponse();
 		console.error(err);
 		return c.json({ error: "internal_error" }, 500);
 	});

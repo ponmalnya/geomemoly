@@ -3,6 +3,7 @@ import { exportJWK, generateKeyPair, SignJWT, createLocalJWKSet } from "jose";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/index";
 import { DELETED_USER_ID } from "../src/types";
+import { SAME_ORIGIN } from "./helpers";
 
 const TEAM = "test-team.cloudflareaccess.com";
 const AUD = "test-aud";
@@ -14,10 +15,10 @@ const uniqueEmail = () => `user${++n}-${crypto.randomUUID()}@example.com`;
 // ローカル開発モード（DEV_USER_EMAIL）で叩くヘルパー
 function devRequest(email: string, method = "GET", body?: unknown) {
 	const app = createApp();
-	const init: RequestInit = { method };
+	const init: RequestInit = { method, headers: { ...SAME_ORIGIN } };
 	if (body !== undefined) {
 		init.body = JSON.stringify(body);
-		init.headers = { "Content-Type": "application/json" };
+		init.headers = { ...SAME_ORIGIN, "Content-Type": "application/json" };
 	}
 	return app.fetch(new Request("http://localhost/api/me", init), { ...env, DEV_USER_EMAIL: email });
 }
@@ -172,7 +173,7 @@ describe("/api/me", () => {
 			new Request("http://localhost/api/me", {
 				method: "POST",
 				body: JSON.stringify({ name: "second" }),
-				headers: { "Content-Type": "application/json" },
+				headers: { ...SAME_ORIGIN, "Content-Type": "application/json" },
 			}),
 			{ ...env, DB: racyDb, DEV_USER_EMAIL: email },
 		);

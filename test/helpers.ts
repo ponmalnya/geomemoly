@@ -5,12 +5,15 @@ import { createApp } from "../src/index";
 let n = 0;
 export const uniqueEmail = () => `u${++n}-${crypto.randomUUID()}@example.com`;
 
-// ローカル開発モード（DEV_USER_EMAIL）で API を叩く
+// 同じオリジンの画面から fetch したときにブラウザが付けるヘッダー（src/csrf.ts が GET 以外で見る）
+export const SAME_ORIGIN = { "Sec-Fetch-Site": "same-origin", Origin: "http://localhost" } as const;
+
+// ローカル開発モード（DEV_USER_EMAIL）で API を叩く。画面からの fetch と同じヘッダーを付ける
 export async function api(email: string, method: string, path: string, body?: unknown) {
-	const init: RequestInit = { method };
+	const init: RequestInit = { method, headers: { ...SAME_ORIGIN } };
 	if (body !== undefined) {
 		init.body = JSON.stringify(body);
-		init.headers = { "Content-Type": "application/json" };
+		init.headers = { ...SAME_ORIGIN, "Content-Type": "application/json" };
 	}
 	return createApp().fetch(new Request(`http://localhost${path}`, init), {
 		...env,
