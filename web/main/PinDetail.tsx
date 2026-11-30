@@ -11,7 +11,7 @@ import { useToast } from "../ui/Toast";
  * サムネ／名前／訪問日／タグ／メモ／登録：作成者／編集する・削除
  *
  * 写真がないピンも、サムネの枠は同じ大きさで出す（カルーセルの空の枠と同じ見た目）。
- * 編集の権限があれば、その枠が「サムネを追加」のボタンになる（#41 の仮決め）：
+ * 編集の権限があれば、その枠が「サムネイルを追加」のボタンになる（#41 の仮決め）：
  *   押したその場で写真を選ぶ画面を開き、選んだら登録・編集の画面と同じように縮めて EXIF を消してから送る。
  *   登録・編集の画面は開かない。写真の撮影日時・位置情報は使わない（立ててあるピンの場所や日付は変えない）
  */
@@ -23,7 +23,7 @@ type Props = {
 	onEdit?: (pin: Pin) => void;
 	onDeleted: () => void;
 	onGone: () => void;
-	// 「サムネを追加」で送れたとき（一覧を取り直して、カルーセルにも出す）
+	// 「サムネイルを追加」で送れたとき（一覧を取り直して、カルーセルにも出す）
 	onThumbnailAdded?: () => void;
 	footer?: React.ReactNode;
 };
@@ -75,7 +75,7 @@ export function PinDetail({ group, pinId, reloadKey = 0, onEdit, onDeleted, onGo
 			const saved = await uploadThumbnail(group.group_id, p.pin_id, blob);
 			// 送っているあいだに別のピンの詳細が届いていたら、そちらを残す
 			setLoaded((cur) => (cur === null || cur.pin_id === saved.pin_id ? saved : cur));
-			toast("サムネを追加しました");
+			toast("サムネイルを追加しました");
 			onThumbnailAdded?.();
 		} catch (err) {
 			toast(errorMessage(err));
@@ -97,7 +97,7 @@ export function PinDetail({ group, pinId, reloadKey = 0, onEdit, onDeleted, onGo
 						onClick={() => fileRef.current?.click()}
 						disabled={uploadingFor === pin.pin_id}
 					>
-						{uploadingFor === pin.pin_id ? "送っています…" : "サムネを追加"}
+						{uploadingFor === pin.pin_id ? "送っています…" : "サムネイルを追加"}
 					</button>
 					<input
 						ref={fileRef}

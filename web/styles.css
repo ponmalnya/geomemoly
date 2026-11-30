@@ -523,7 +523,7 @@ button:focus-visible {
 	justify-content: center;
 	font-size: 32px;
 }
-/* 編集できる人には「サムネを追加」のボタンになる */
+/* 編集できる人には「サムネイルを追加」のボタンになる */
 .pin-detail-thumb.noimg.add {
 	padding: 0;
 	border: 1px dashed var(--line);
