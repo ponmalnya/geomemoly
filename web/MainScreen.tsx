@@ -376,8 +376,8 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 			) : (
 				<header className="topbar">
 					<GroupSwitcher groups={groups} group={group} onSwitch={switchGroup} extra={groupMenu} />
-					<PinSearchBox groupId={group.group_id} tags={tags} onPick={pickSearchedPin} />
-					<PlaceSearchBox onPick={pickPlace} />
+					<PinSearchBox groupId={group.group_id} tags={tags} onPick={pickSearchedPin} onDismiss={returnToSelected} />
+					<PlaceSearchBox onPick={pickPlace} onDismiss={returnToSelected} />
 					<div className="spacer" />
 					<MemberAvatars members={members} onClick={() => chrome.openSettings()} />
 					<MyInvitesButton />
