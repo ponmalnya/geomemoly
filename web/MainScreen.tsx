@@ -192,6 +192,12 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 		recenterTimer.current = window.setTimeout(() => mapRef.current?.flyTo({ lat: pin.latitude, lng: pin.longitude }), 250);
 	}
 
+	// 直前に選んでいたピンへ地図を戻す（登録をやめた・検索を選ばずに閉じた・仮のピンを消したとき）。
+	// 選んでいるピンがなければ動かさない
+	function returnToSelected() {
+		if (selected) mapRef.current?.flyTo({ lat: selected.latitude, lng: selected.longitude });
+	}
+
 	function setPanelOpen(open: boolean) {
 		if (open !== panelOpen) recenterAfterSheet(selected);
 		setSelection((s) => s && { ...s, open });
@@ -416,7 +422,15 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 						>
 							ここにピンを立てる
 						</button>
-						<button type="button" className="icon small" aria-label="やめる" onClick={() => setDraft(null)}>
+						<button
+							type="button"
+							className="icon small"
+							aria-label="やめる"
+							onClick={() => {
+								setDraft(null);
+								returnToSelected();
+							}}
+						>
 							×
 						</button>
 					</div>
@@ -501,7 +515,10 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 				<MobileSearch
 					groupId={group.group_id}
 					tags={tags}
-					onClose={() => setSearchOpen(false)}
+					onClose={() => {
+						setSearchOpen(false);
+						returnToSelected();
+					}}
 					onPickPin={pickSearchedPin}
 					onPickPlace={pickPlace}
 				/>
@@ -514,7 +531,10 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 					start={editor.start}
 					initialView={editor.view}
 					reloadTags={data.reloadTags}
-					onCancel={() => setEditor(null)}
+					onCancel={() => {
+						setEditor(null);
+						returnToSelected();
+					}}
 					onSaved={onSaved}
 					layout={narrow ? "narrow" : "wide"}
 				/>
