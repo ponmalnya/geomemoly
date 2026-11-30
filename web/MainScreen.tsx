@@ -4,6 +4,7 @@ import type { Group, MyInvite, PinDetail as PinDetailType, PinSummary, Place } f
 import { useApp } from "./AppContext";
 import { BottomSheet } from "./main/BottomSheet";
 import { Carousel } from "./main/Carousel";
+import { Guide } from "./main/Guide";
 import { PinDetail } from "./main/PinDetail";
 import { TagChips } from "./main/TagChips";
 import { GroupSwitcher, MemberAvatars } from "./main/TopBarParts";
@@ -17,7 +18,7 @@ import { CreateGroupForm } from "./settings/CreateGroupForm";
 import { GroupSettings } from "./settings/GroupSettings";
 import { MyInvitesList } from "./settings/MyInvites";
 import { Overlay } from "./ui/Overlay";
-import { loadLastPin, saveLastPin } from "./storage";
+import { GUIDE_SEEN_KEY, loadLastPin, loadString, saveLastPin, saveString } from "./storage";
 import { useToast } from "./ui/Toast";
 import { useLoad } from "./useLoad";
 import { useIsNarrow } from "./useMedia";
@@ -163,6 +164,12 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 	const [searchOpen, setSearchOpen] = useState(false);
 	// 「写真から」：押したその場で写真を選ばせて、選んだら登録画面を開く（S③）
 	const photoInput = useRef<HTMLInputElement>(null);
+	// 使い方の説明。この端末で初めて地図の画面に入ったときに出す。閉じたら見たことにする
+	const [guideOpen, setGuideOpen] = useState(() => loadString(GUIDE_SEEN_KEY) === null);
+	function closeGuide() {
+		saveString(GUIDE_SEEN_KEY, "1");
+		setGuideOpen(false);
+	}
 
 	// グループを開いたら全部読んで、地図を合わせる。
 	//   - このグループで最後に選んだピン（端末に覚えている）がまだあれば、それを選んでそこへ寄せる（詳細は閉じたまま）
@@ -538,6 +545,7 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 					onPickPlace={pickPlace}
 				/>
 			)}
+			{guideOpen && <Guide canEdit={canEdit} narrow={narrow} onClose={closeGuide} />}
 			{editor && (
 				<PinEditor
 					group={group}

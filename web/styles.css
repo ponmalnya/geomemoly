@@ -787,6 +787,15 @@ button:focus-visible {
 	padding: 16px;
 }
 
+/* 使い方の説明 */
+.guide section + section {
+	margin-top: 14px;
+}
+.guide h2 {
+	font-size: 15px;
+	margin-bottom: 4px;
+}
+
 .settings {
 	display: flex;
 	gap: 20px;
