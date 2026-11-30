@@ -1,0 +1,18 @@
+# 画面（Static Assets）のレスポンスに付けるヘッダー（#35）
+# vite build で dist/client/_headers にコピーされ、Cloudflare が静的ファイルを返すときに付ける。
+# /api/* は Worker が返すのでここは効かない（Worker 側は src/index.ts で付ける）。
+# 仕様：https://developers.cloudflare.com/workers/static-assets/headers/
+#
+# CSP の中身：
+#   script-src / style-src 'self' … vite build の出力は外部ファイル（インラインの script / style がない）
+#   img-src  … 'self'（Leaflet の画像・サムネは /api 経由）、data:（vite が小さい画像を埋め込む・favicon）、
+#              blob:（写真・サムネのプレビュー。URL.createObjectURL）、OSM の地図タイル
+#   connect-src 'self' … API は全部同じオリジン（地名検索・逆ジオコーディングも Worker 経由）
+#   frame-ancestors 'none' … 他のサイトの iframe に入れさせない（クリックジャッキング対策。X-Frame-Options も古いブラウザ用に付ける）
+# Referrer-Policy … OSM タイルの規約で Referer が要る（no-referrer は不可）。
+#                   strict-origin-when-cross-origin なら他のサイトにはオリジンだけ送る（ブラウザの既定と同じ）
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Content-Type-Options: nosniff
