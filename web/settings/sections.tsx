@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useState } from "react";
 import { api, errorMessage, groupPath } from "../api/client";
 import type { DeletedPin, Group, GroupInvite, Member, Tag } from "../api/types";
 import { useApp } from "../AppContext";
@@ -381,47 +381,38 @@ export function DeletedPinsSection({ group, onChanged }: SectionProps) {
 	);
 }
 
-// ---- 脱退・解散 ----
+// ---- グループを抜ける ----
 export function LeaveSection({ group, onLeft }: { group: Group; onLeft: () => void }) {
 	const toast = useToast();
 	const { reloadGroups } = useApp();
+	// 最後の 1 人のときは、解散と同じくグループ名を打ち込ませる確認を出す
+	const [confirmingLast, setConfirmingLast] = useState(false);
 
 	/**
-	 * 脱退。最後の 1 人ならサーバー側で自動で解散されるので、その前にここで確認する
-	 * （本人の判断：自動解散のまま、脱退前に確認させる。確認はフロントのダイアログ = 旧フロントの仮決めのまま）。
+	 * グループを抜ける。最後の 1 人ならサーバー側で自動で解散されるので、その前にここで確認する
+	 * （本人の判断：自動解散のまま、抜ける前に確認させる）。
+	 * 最後の 1 人なら解散と同じ確認（グループ名を打ち込む：仮決め、#40）、そうでなければ今までどおりのダイアログ。
 	 * 人数はボタンを押した時点で取り直す（画面を開いたあとに誰かが抜けているかもしれないので）
 	 */
-	async function leave() {
+	async function start() {
 		let count: number;
 		try {
 			count = (await api<{ members: Member[] }>("GET", groupPath(group.group_id, "members"))).members.length;
 		} catch (err) {
 			return toast(errorMessage(err));
 		}
-		let message: string;
-		if (count <= 1) {
-			message = `あなたが最後の 1 人なので、脱退すると「${group.group_name}」は解散されます。\nピン・タグ・写真も全部消え、元に戻せません。\n\n脱退しますか？`;
-		} else if (group.me.is_host) {
-			message = `「${group.group_name}」を脱退しますか？\nオーナーは、入った順で次の人に引き継がれます。`;
-		} else {
-			message = `「${group.group_name}」を脱退しますか？\n自分のピンは残り、作成者は「不明ユーザー」と表示されます。`;
-		}
+		if (count <= 1) return setConfirmingLast(true);
+		const message = group.me.is_host
+			? `「${group.group_name}」から抜けますか？\nオーナーは、入った順で次の人に引き継がれます。`
+			: `「${group.group_name}」から抜けますか？\n自分のピンは残り、作成者は「不明ユーザー」と表示されます。`;
 		if (!confirm(message)) return;
-		try {
-			const res = await api<{ dissolved: boolean }>("POST", groupPath(group.group_id, "leave"));
-			toast(res.dissolved ? "脱退しました（グループは解散されました）" : "脱退しました");
-			await reloadGroups();
-			onLeft();
-		} catch (err) {
-			toast(errorMessage(err));
-		}
+		await leave();
 	}
 
-	async function dissolve() {
-		if (!confirm(`「${group.group_name}」を解散しますか？\nメンバー全員のピン・タグ・写真・招待が全部消え、元に戻せません。`)) return;
+	async function leave() {
 		try {
-			await api("DELETE", groupPath(group.group_id));
-			toast("解散しました");
+			const res = await api<{ dissolved: boolean }>("POST", groupPath(group.group_id, "leave"));
+			toast(res.dissolved ? "グループを抜けました（グループは解散されました）" : "グループを抜けました");
 			await reloadGroups();
 			onLeft();
 		} catch (err) {
@@ -432,16 +423,109 @@ export function LeaveSection({ group, onLeft }: { group: Group; onLeft: () => vo
 	return (
 		<section className="settings-section">
 			<h2>このグループから</h2>
-			<div className="row">
-				<button type="button" className="danger" onClick={leave}>
-					脱退する
-				</button>
-				{group.me.is_host && (
-					<button type="button" className="danger" onClick={dissolve}>
-						解散する
+			{confirmingLast ? (
+				<ConfirmByGroupName group={group} confirmLabel="グループを抜ける" onConfirm={leave} onCancel={() => setConfirmingLast(false)}>
+					<p className="small">
+						あなたが最後の 1 人なので、抜けると「{group.group_name}」は解散されます。ピン・タグ・写真・招待も全部消え、元に戻せません。
+					</p>
+				</ConfirmByGroupName>
+			) : (
+				<div className="row">
+					<button type="button" className="danger" onClick={start}>
+						グループを抜ける
 					</button>
-				)}
+				</div>
+			)}
+		</section>
+	);
+}
+
+// ---- グループ名を打ち込ませる確認（#40）----
+/**
+ * 取り返しのつかない操作（グループの解散と、最後の 1 人が抜ける＝自動で解散されるとき）の前に、グループ名を打ち込ませる。
+ * window.confirm ではなく画面の中に出す。
+ * 前後の空白だけ除いて、グループ名とそのまま同じときだけ押せる
+ * （仮決め：大文字小文字・全角半角はそろえない。サーバーはグループ名の前後の空白を除いて保存するので、必ず打ち込める）
+ */
+function ConfirmByGroupName({
+	group,
+	confirmLabel,
+	onConfirm,
+	onCancel,
+	children,
+}: {
+	group: Group;
+	confirmLabel: string;
+	onConfirm: () => Promise<void>;
+	onCancel: () => void;
+	children: ReactNode;
+}) {
+	const [typed, setTyped] = useState("");
+	const [busy, setBusy] = useState(false);
+	const matched = typed.trim() === group.group_name;
+	async function submit(e: FormEvent) {
+		e.preventDefault();
+		if (!matched || busy) return;
+		setBusy(true);
+		try {
+			await onConfirm();
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<form onSubmit={submit}>
+			{children}
+			<label className="field">
+				<span>確認のため、グループ名「{group.group_name}」を入力してください</span>
+				<input value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus autoComplete="off" spellCheck={false} />
+			</label>
+			<div className="row">
+				<button type="submit" className="danger" disabled={!matched || busy}>
+					{confirmLabel}
+				</button>
+				<button type="button" onClick={onCancel} disabled={busy}>
+					やめる
+				</button>
 			</div>
+		</form>
+	);
+}
+
+// ---- グループを解散する（ホストのみ）----
+// 取り返しがつかないので、ほかの操作と離して設定画面のいちばん下に置く（本人の判断）。
+// 押すと、その場に説明とグループ名の入力欄を出し、名前が合ったときだけ解散できる
+export function DissolveSection({ group, onDissolved }: { group: Group; onDissolved: () => void }) {
+	const toast = useToast();
+	const { reloadGroups } = useApp();
+	const [confirming, setConfirming] = useState(false);
+
+	async function dissolve() {
+		try {
+			await api("DELETE", groupPath(group.group_id));
+			toast("グループを解散しました");
+			await reloadGroups();
+			onDissolved();
+		} catch (err) {
+			toast(errorMessage(err));
+		}
+	}
+
+	if (!group.me.is_host) return null;
+	return (
+		<section className="settings-section danger-zone">
+			<h2>危険な操作</h2>
+			{confirming ? (
+				<ConfirmByGroupName group={group} confirmLabel="グループを解散する" onConfirm={dissolve} onCancel={() => setConfirming(false)}>
+					<p className="small">
+						「{group.group_name}」を解散すると、メンバー全員のピン・タグ・写真・招待が全部消えます。元に戻せません。
+					</p>
+				</ConfirmByGroupName>
+			) : (
+				<button type="button" className="danger" onClick={() => setConfirming(true)}>
+					グループを解散する
+				</button>
+			)}
 		</section>
 	);
 }

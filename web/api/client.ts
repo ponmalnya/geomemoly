@@ -19,7 +19,7 @@ const MESSAGES: Record<string, string> = {
 	invalid_name: "表示名は 1〜30 文字で入れてください",
 	invalid_group_name: "グループ名は 1〜50 文字で入れてください",
 	forbidden: "権限がありません（グループから外された・解散された可能性もあります）",
-	cannot_remove_self: "自分は外せません（脱退を使ってください）",
+	cannot_remove_self: "自分は外せません（「グループを抜ける」を使ってください）",
 	cannot_change_host: "オーナーの権限は変えられません",
 	member_not_found: "メンバーが見つかりません",
 	invalid_permissions: "権限の指定が正しくありません",
