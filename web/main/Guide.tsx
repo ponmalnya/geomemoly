@@ -17,7 +17,7 @@ export function Guide({ canEdit, narrow, onClose }: { canEdit: boolean; narrow: 
 							{narrow
 								? "地図をタップするか、右下の「＋」を押します。"
 								: "地図をクリックするか、上の「＋ ピンを追加」を押します。"}
-							{narrow ? "「写真から登録」を選ぶと" : "「写真から」を押すと"}、写真に入っている場所と日付を使えます。
+							登録の画面でサムネに写真を選ぶと、写真に入っている日付と場所を使えます。
 						</p>
 					</section>
 				)}
