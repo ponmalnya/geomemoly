@@ -1,27 +1,25 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errorMessage, groupPath } from "../api/client";
+import { useCallback, useRef, useState } from "react";
+import { api, groupPath } from "../api/client";
 import type { Group, Member, PinSummary, Tag } from "../api/types";
-import { useToast } from "../ui/Toast";
 
 /**
  * 今いるグループのタグ・ピン・メンバーを持つ。グループごとに作り直す前提（MapScreen の key）。
  * ピンはタグの絞り込み（複数選ぶと OR：本人の判断、API の仕様のまま）をかけて API から取る。
- * fitKey は「地図をピン全体に合わせてほしい」ときに増える（グループを開いたとき・絞り込みを変えたとき）
+ * 最初の読み込みと、地図を合わせる（ピン全体が入るように）のは呼ぶ側（MapScreen）。
+ * reloadPins・setTagIds は届いたピンを返す（あとの読み込みに抜かれたら null）
  */
 export function useGroupData(group: Group) {
-	const toast = useToast();
 	const groupId = group.group_id;
 	const [tags, setTags] = useState<Tag[]>([]);
 	const [members, setMembers] = useState<Member[]>([]);
 	const [pins, setPins] = useState<PinSummary[]>([]);
 	const [tagIds, setTagIdsState] = useState<string[]>([]);
-	const [fitKey, setFitKey] = useState(0);
 	const tagIdsRef = useRef<string[]>([]);
-	// 何回目の読み込みか。グループを変えた直後に、前のグループの結果が遅れて届いても捨てるため
+	// 何回目の読み込みか。絞り込みを続けて変えたときに、前の結果が遅れて届いても捨てるため
 	const loadSeq = useRef(0);
 
 	const reloadPins = useCallback(
-		async (opts: { tagIds?: string[]; fit?: boolean } = {}) => {
+		async (opts: { tagIds?: string[] } = {}) => {
 			const ids = opts.tagIds ?? tagIdsRef.current;
 			const seq = ++loadSeq.current;
 			const params = new URLSearchParams();
@@ -31,17 +29,16 @@ export function useGroupData(group: Group) {
 			// あとから別の読み込みが走っていたら、この結果は使わない（null を返す）
 			if (seq !== loadSeq.current) return null;
 			setPins(res.pins);
-			if (opts.fit) setFitKey((k) => k + 1);
 			return res.pins;
 		},
 		[groupId],
 	);
 
 	const setTagIds = useCallback(
-		(ids: string[], opts: { fit?: boolean } = { fit: true }) => {
+		(ids: string[]) => {
 			tagIdsRef.current = ids;
 			setTagIdsState(ids);
-			return reloadPins({ tagIds: ids, fit: opts.fit });
+			return reloadPins({ tagIds: ids });
 		},
 		[reloadPins],
 	);
@@ -52,7 +49,7 @@ export function useGroupData(group: Group) {
 		// 消えたタグは絞り込みからも外す
 		const alive = new Set(res.tags.map((t) => t.tag_id));
 		const next = tagIdsRef.current.filter((id) => alive.has(id));
-		if (next.length !== tagIdsRef.current.length) await setTagIds(next, { fit: false });
+		if (next.length !== tagIdsRef.current.length) await setTagIds(next);
 		return res.tags;
 	}, [groupId, setTagIds]);
 
@@ -62,15 +59,7 @@ export function useGroupData(group: Group) {
 		return res.members;
 	}, [groupId]);
 
-	// 開いたときに全部読む。グループが変わったら地図の画面ごと作り直す（MapScreen の key）ので、
-	// 前のグループの絞り込み・タグ・ピンをここで空にし直す必要はない
-	useEffect(() => {
-		Promise.all([reloadTags(), reloadMembers(), reloadPins({ tagIds: [], fit: true })]).catch((err) =>
-			toast(errorMessage(err)),
-		);
-	}, [reloadTags, reloadMembers, reloadPins, toast]);
-
-	return { tags, members, pins, tagIds, fitKey, setTagIds, reloadPins, reloadTags, reloadMembers };
+	return { tags, members, pins, tagIds, setTagIds, reloadPins, reloadTags, reloadMembers };
 }
 
 export type GroupData = ReturnType<typeof useGroupData>;

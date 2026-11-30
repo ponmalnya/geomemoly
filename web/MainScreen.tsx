@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { api } from "./api/client";
+import { createContext, type Ref, useContext, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { api, errorMessage } from "./api/client";
 import type { Group, MyInvite, PinDetail as PinDetailType, PinSummary, Place } from "./api/types";
 import { useApp } from "./AppContext";
 import { BottomSheet } from "./main/BottomSheet";
@@ -31,8 +31,6 @@ type Chrome = {
 	openAccount: () => void;
 	openInvites: () => void;
 	myInvites: MyInvite[];
-	// 設定画面でグループの中身（タグ・ピン・メンバー）を変えたら増える。地図の画面はこれを見て取り直す
-	dataVersion: number;
 };
 const ChromeContext = createContext<Chrome | null>(null);
 const useChrome = () => useContext(ChromeContext)!;
@@ -45,7 +43,7 @@ type OverlayKind = { kind: "settings"; creating?: boolean } | { kind: "account" 
 export function MainScreen() {
 	const { group } = useApp();
 	const [overlay, setOverlay] = useState<OverlayKind>(null);
-	const [dataVersion, setDataVersion] = useState(0);
+	const mapScreen = useRef<MapScreenHandle>(null);
 	const invites = useLoad(() => api<{ invites: MyInvite[] }>("GET", "/api/invites"), []);
 	const myInvites = invites.data?.invites ?? [];
 
@@ -57,7 +55,6 @@ export function MainScreen() {
 			setOverlay({ kind: "invites" });
 		},
 		myInvites,
-		dataVersion,
 	};
 	const close = () => setOverlay(null);
 
@@ -65,12 +62,13 @@ export function MainScreen() {
 		<ChromeContext.Provider value={chrome}>
 			{group ? (
 				// グループが変わったら中身を作り直す（地図の位置・選択・検索などを持ち越さない）
-				<MapScreen key={group.group_id} group={group} />
+				<MapScreen key={group.group_id} ref={mapScreen} group={group} />
 			) : (
 				<NoGroupScreen reloadInvites={invites.reload} />
 			)}
 			{overlay?.kind === "settings" && (
-				<GroupSettings onClose={close} onChanged={() => setDataVersion((v) => v + 1)} startCreating={overlay.creating} />
+				// 設定画面でグループの中身（タグ・ピン・メンバー）を変えたら、地図の画面に取り直させる
+				<GroupSettings onClose={close} onChanged={() => mapScreen.current?.reloadAll()} startCreating={overlay.creating} />
 			)}
 			{overlay?.kind === "account" && <AccountScreen onClose={close} />}
 			{overlay?.kind === "invites" && (
@@ -136,12 +134,17 @@ function NoGroupScreen({ reloadInvites }: { reloadInvites: () => void }) {
  *   下：ボトムシート（閉：カルーセルと選択中のピン名・「〜の詳細を見る」、開：詳細・「地図に戻る」）
  *   「ピンを追加」の丸ボタン（FAB）は地図の右下。シートの高さが変わると一緒に動く
  */
-function MapScreen({ group }: { group: Group }) {
+type MapScreenHandle = {
+	// タグ・メンバー・ピン・詳細を取り直す（設定画面で変えたあと）
+	reloadAll: () => void;
+};
+
+function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> }) {
 	const { groups, switchGroup, me } = useApp();
 	const chrome = useChrome();
 	const toast = useToast();
 	const data = useGroupData(group);
-	const { pins, tags, tagIds, members, fitKey } = data;
+	const { pins, tags, tagIds, members, reloadTags, reloadMembers, reloadPins } = data;
 	const mapRef = useRef<MapHandle>(null);
 	// 選んでいるピンと、その詳細を開いているか
 	const [selection, setSelection] = useState<{ pinId: string; open: boolean } | null>(null);
@@ -158,21 +161,17 @@ function MapScreen({ group }: { group: Group }) {
 	// 「写真から」：押したその場で写真を選ばせて、選んだら登録画面を開く（S③）
 	const photoInput = useRef<HTMLInputElement>(null);
 
-	// 設定画面でタグ・ピン・メンバーを変えたら取り直す（詳細も）
-	const firstVersion = useRef(chrome.dataVersion);
+	// グループを開いたら全部読んで、ピンが全部入るように地図を合わせる。
+	// グループが変わったらこの画面ごと作り直す（key）ので、開いたときの 1 回だけ走る
 	useEffect(() => {
-		if (chrome.dataVersion === firstVersion.current) return;
-		data.reloadTags();
-		data.reloadMembers();
-		data.reloadPins();
-		setDetailKey((k) => k + 1);
-	}, [chrome.dataVersion]);
-
-	// グループを開いたとき・絞り込みを変えたときは、ピンが全部入るように地図を合わせる
-	useEffect(() => {
-		if (fitKey > 0) mapRef.current?.fitPins(pins);
-		// pins は fitKey と同時に変わる。pins だけ変わったとき（編集のあとなど）は合わせない
-	}, [fitKey]);
+		Promise.all([
+			reloadTags(),
+			reloadMembers(),
+			reloadPins().then((next) => {
+				if (next) mapRef.current?.fitPins(next);
+			}),
+		]).catch((err) => toast(errorMessage(err)));
+	}, [reloadTags, reloadMembers, reloadPins, toast]);
 
 	const byId = (id: string) => pins.find((p) => p.pin_id === id);
 
@@ -199,16 +198,30 @@ function MapScreen({ group }: { group: Group }) {
 	// 一覧が届く前に選んでも、届いた時点で選ばれた状態になる（選択は一覧から引き直すので）
 	async function pickSearchedPin(pin: PinSummary) {
 		setDraft(null);
-		if (tagIds.length > 0) await data.setTagIds([], { fit: false });
+		if (tagIds.length > 0) await data.setTagIds([]);
 		setSearchOpen(false);
 		selectPin(pin, { open: !narrow });
 	}
 
-	// タグの絞り込みを変えた
+	// タグの絞り込みを変えた：ピンが全部入るように地図を合わせる
 	async function changeTags(ids: string[]) {
 		const next = await data.setTagIds(ids);
-		if (next) dropSelectionIfGone(next);
+		if (!next) return;
+		mapRef.current?.fitPins(next);
+		dropSelectionIfGone(next);
 	}
+
+	// 中で使う関数が描くたびに変わるので、毎回作り直す（deps を渡さない）
+	useImperativeHandle(ref, () => ({
+		reloadAll() {
+			reloadTags();
+			reloadMembers();
+			reloadPins().then((next) => {
+				if (next) dropSelectionIfGone(next);
+			});
+			setDetailKey((k) => k + 1);
+		},
+	}));
 
 	function openEditor(start: EditorStart) {
 		setDraft(null);
