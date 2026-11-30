@@ -330,6 +330,10 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 				setSelection(null);
 				data.reloadPins();
 			}}
+			// 詳細は PinDetail が取り直し済み。カルーセルにサムネを出すため一覧だけ取り直す
+			onThumbnailAdded={() => {
+				data.reloadPins().catch((err) => toast(errorMessage(err)));
+			}}
 			footer={
 				narrow && (
 					<button type="button" onClick={() => setPanelOpen(false)}>

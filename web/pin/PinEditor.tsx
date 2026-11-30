@@ -5,6 +5,7 @@ import { type LatLng, type MapHandle, MapView, type MapViewState } from "../map/
 import { type Exif, fillVisitFromPhoto, readExif, toUploadImage } from "../photo";
 import { usePlaceSearch } from "../search/useSearch";
 import { useToast } from "../ui/Toast";
+import { uploadThumbnail } from "./thumbnail";
 
 /**
  * ② ピン登録（PC：左に地図・右に入力欄）と、S③ 写真の GPS からの登録。編集もこの画面
@@ -212,7 +213,7 @@ export function PinEditor({ group, tags, pins, start, initialView, reloadTags, o
 			// サムネはピンを保存したあとで別に送る。失敗してもピンは保存済みなので、そう伝えて閉じる
 			let message = editing ? "保存しました" : "ピンを立てました";
 			try {
-				if (upload) saved = await uploadThumb(pinsPath(saved.pin_id, "thumbnail"), upload, pinsPath(saved.pin_id));
+				if (upload) saved = await uploadThumbnail(group.group_id, saved.pin_id, upload);
 				else if (removeThumb && editing?.thumbnail_url) {
 					await api("DELETE", pinsPath(saved.pin_id, "thumbnail"));
 				}
@@ -519,10 +520,4 @@ export function PinEditor({ group, tags, pins, start, initialView, reloadTags, o
 			</div>
 		</div>
 	);
-}
-
-// サムネを送ってから、詳細を取り直して返す（thumbnail_url が新しくなるので）
-async function uploadThumb(path: string, blob: Blob, detailPath: string): Promise<PinDetail> {
-	await api("PUT", path, blob);
-	return api<PinDetail>("GET", detailPath);
 }
