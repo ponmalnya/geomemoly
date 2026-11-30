@@ -9,6 +9,7 @@ import { useToast } from "../ui/Toast";
 /**
  * ピンの詳細（PC は地図の上に重なるパネル、スマホはボトムシートの中身）。
  * サムネ／名前／訪問日／タグ／メモ／登録：作成者／編集する・削除
+ * 座標（緯度経度）はここには出さない。登録・編集の画面だけに出す（#42）
  *
  * 写真がないピンも、サムネの枠は同じ大きさで出す（カルーセルの空の枠と同じ見た目）。
  * 編集の権限があれば、その枠が「サムネを追加」のボタンになる（#41 の仮決め）：
@@ -136,8 +137,6 @@ export function PinDetail({ group, pinId, reloadKey = 0, onEdit, onDeleted, onGo
 						最終更新：{pin.updated_by.name}（{formatDateTime(pin.update_date)}）
 					</>
 				)}
-				<br />
-				{pin.latitude.toFixed(5)}, {pin.longitude.toFixed(5)}
 			</p>
 			<div className="row">
 				{group.me.can_edit && onEdit && (
