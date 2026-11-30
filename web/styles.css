@@ -306,14 +306,14 @@ button:focus-visible {
 	font-size: 11px;
 }
 
-/* ---- 統合検索 ---- */
-.unified-search {
+/* ---- 検索（PC は上のバーに 2 つ並べる：登録した場所 / 地名） ---- */
+.topbar-search {
 	position: relative;
 	flex: 1;
-	max-width: 520px;
-	min-width: 160px;
+	max-width: 280px;
+	min-width: 120px;
 }
-.unified-search input {
+.topbar-search input {
 	width: 100%;
 	border-radius: 999px;
 	padding-left: 14px;
@@ -333,12 +333,8 @@ button:focus-visible {
 	overflow: auto;
 	padding: 8px 4px;
 }
-.search-results section {
-	padding: 4px 8px 8px;
-}
-.search-results section + section {
-	border-top: 1px solid var(--line);
-	padding-top: 8px;
+.search-results {
+	padding: 4px 8px;
 }
 .search-section-title {
 	font-size: 12px;
@@ -1053,20 +1049,33 @@ details summary {
 	padding-top: calc(8px + env(safe-area-inset-top));
 	border-bottom: 1px solid var(--line);
 }
-.mobile-search-head input {
-	flex: 1;
-	min-width: 0;
-	border-radius: 999px;
-	background: var(--bg-soft);
-	font-size: 16px; /* 16px 未満だと iOS が入力時に拡大する */
+.mobile-search-head h1 {
+	margin: 0;
+	font-size: 17px;
 }
 .mobile-search-body {
 	flex: 1;
 	overflow: auto;
 	padding: 8px 4px;
 }
+.mobile-search-section {
+	padding: 8px 8px 12px;
+}
+.mobile-search-section + .mobile-search-section {
+	border-top: 1px solid var(--line);
+}
+.mobile-search-section input {
+	width: 100%;
+	border-radius: 999px;
+	background: var(--bg-soft);
+	font-size: 16px; /* 16px 未満だと iOS が入力時に拡大する */
+	margin-bottom: 4px;
+}
+.mobile-search-section .search-results {
+	padding: 4px 0;
+}
 .recent {
-	padding: 4px 8px;
+	padding: 4px 0;
 }
 
 /* S③ ピン登録（スマホ）：地図を上に小さく、入力欄は下でスクロール */

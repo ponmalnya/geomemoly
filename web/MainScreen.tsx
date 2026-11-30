@@ -11,7 +11,7 @@ import { useGroupData } from "./main/useGroupData";
 import { type LatLng, type MapHandle, MapView, type MapViewState } from "./map/MapView";
 import { type EditorStart, PinEditor } from "./pin/PinEditor";
 import { MobileSearch } from "./search/MobileSearch";
-import { UnifiedSearch } from "./search/UnifiedSearch";
+import { PinSearchBox, PlaceSearchBox } from "./search/TopBarSearch";
 import { AccountScreen } from "./settings/AccountScreen";
 import { CreateGroupForm } from "./settings/CreateGroupForm";
 import { GroupSettings } from "./settings/GroupSettings";
@@ -126,13 +126,13 @@ function NoGroupScreen({ reloadInvites }: { reloadInvites: () => void }) {
 
 /**
  * ① マップ（PC）
- *   上のバー：グループ名（切り替え）／統合検索／メンバーのアイコン
+ *   上のバー：グループ名（切り替え）／検索（登録した場所・地名の 2 つの入力欄）／メンバーのアイコン
  *   地図の上：タグのチップ。地図に重なる詳細パネル
  *   下：カルーセル（前へ / 次へ）
  *   ピンの登録・編集（② / S③）は、この画面の上に重ねて開く（閉じたら地図の位置や選択がそのまま残る）
  *
  * S① スマホ（幅 767px 以下）
- *   上：グループ名・統合検索（押すと S② 全画面検索）。地図の上にタグのチップ
+ *   上：グループ名・「検索」（押すと S② 全画面検索。登録した場所・地名の 2 つの入力欄）。地図の上にタグのチップ
  *   下：ボトムシート（閉：カルーセルと選択中のピン名・「〜の詳細を見る」、開：詳細・「地図に戻る」）
  *   「ピンを追加」の丸ボタン（FAB）は地図の右下。シートの高さが変わると一緒に動く
  */
@@ -367,14 +367,15 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 				<header className="topbar">
 					<GroupSwitcher groups={groups} group={group} onSwitch={switchGroup} extra={groupMenu} />
 					<button type="button" className="search-button" onClick={() => setSearchOpen(true)}>
-						<span aria-hidden>⌕</span> 登録した場所・地名を検索
+						<span aria-hidden>⌕</span> 検索
 					</button>
 					<MyInvitesButton />
 				</header>
 			) : (
 				<header className="topbar">
 					<GroupSwitcher groups={groups} group={group} onSwitch={switchGroup} extra={groupMenu} />
-					<UnifiedSearch groupId={group.group_id} tags={tags} onPickPin={pickSearchedPin} onPickPlace={pickPlace} />
+					<PinSearchBox groupId={group.group_id} tags={tags} onPick={pickSearchedPin} />
+					<PlaceSearchBox onPick={pickPlace} />
 					<div className="spacer" />
 					<MemberAvatars members={members} onClick={() => chrome.openSettings()} />
 					<MyInvitesButton />
