@@ -21,6 +21,9 @@ export default defineConfig(
 			// 全角空白は日本語の文言・コメント・正規表現でわざと使っている（「札幌市　中央区」など）。
 			// 文字列・テンプレート・JSX の文言・コメント・正規表現の中は見ない（コードの中に紛れたものだけ見る）
 			"no-irregular-whitespace": ["error", { skipStrings: true, skipTemplates: true, skipJSXText: true, skipComments: true, skipRegExps: true }],
+			// 使わない引数は _ で始める（Worker の scheduled(controller, env, _ctx) など、形を合わせるために受けるもの）。
+			// オブジェクトから 1 つ抜いて残りを使う（{ [id]: _, ...rest }）ときの抜いた方も見ない
+			"@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", ignoreRestSiblings: true }],
 		},
 	},
 	{
