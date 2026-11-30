@@ -34,12 +34,14 @@ function SearchBox({
 	}
 
 	// 外を押したら閉じる。Tab でもう 1 つの入力欄などへ移ったときも閉じる（2 つのドロップダウンが重ならないように）。
-	// Tab で移っただけのときは、地図は戻さない（onDismiss は呼ばない）
-	const onOutsideDown = useEffectEvent(dismiss);
+	// Tab で移っただけのときは、地図は戻さない（onDismiss は呼ばない）。
+	// 地図の上を押したときも戻さない（押した場所に仮のピンを置いたのに、地図が離れていってしまうため）
+	const onOutsideDown = useEffectEvent((onMap: boolean) => (onMap ? setOpen(false) : dismiss()));
 	useEffect(() => {
 		if (!open) return;
 		const outside = (e: Event) => !boxRef.current?.contains(e.target as Node);
-		const onDown = (e: PointerEvent) => outside(e) && onOutsideDown();
+		const onDown = (e: PointerEvent) =>
+			outside(e) && onOutsideDown(e.target instanceof Element && e.target.closest(".map-area") !== null);
 		const onFocus = (e: FocusEvent) => outside(e) && setOpen(false);
 		document.addEventListener("pointerdown", onDown);
 		document.addEventListener("focusin", onFocus);
