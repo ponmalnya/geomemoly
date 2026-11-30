@@ -25,7 +25,7 @@ export function GroupSettings({ onClose, onChanged, startCreating = false }: { o
 	}
 
 	return (
-		<Overlay title="招待・グループの設定" onClose={onClose} wide>
+		<Overlay title="グループの設定" onClose={onClose} wide>
 			<div className="settings">
 				<nav className="settings-groups" aria-label="グループ">
 					<h2>グループ</h2>

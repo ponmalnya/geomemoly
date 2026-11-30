@@ -327,7 +327,7 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 					chrome.openSettings();
 				}}
 			>
-				{narrow && group.me.can_invite ? "グループに招待・設定" : "グループの設定"}
+				グループの設定
 			</button>
 			<button
 				type="button"
@@ -418,7 +418,7 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 					<MemberAvatars members={members} onClick={() => chrome.openSettings()} />
 					<MyInvitesButton />
 					<button type="button" onClick={() => chrome.openSettings()}>
-						{group.me.can_invite ? "グループに招待" : "グループの設定"}
+						グループの設定
 					</button>
 					{canEdit && (
 						<>
