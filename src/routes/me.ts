@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { leaveStatements } from "../leave";
 import { type AppEnv, DELETED_USER_ID, type User } from "../types";
-import { isUniqueViolation } from "../validate";
+import { isUniqueViolation, readJson } from "../validate";
 
 /**
  * /api/me — ログイン中の自分
@@ -45,7 +45,7 @@ me.get("/", async (c) => {
 
 // 初回登録（表示名を入れてアカウントを作る）
 me.post("/", async (c) => {
-	const name = parseName(await c.req.json().catch(() => null));
+	const name = parseName(await readJson(c.req));
 	if (!name) return c.json({ error: "invalid_name", max: NAME_MAX }, 400);
 
 	const email = c.get("email");
@@ -71,7 +71,7 @@ me.post("/", async (c) => {
 
 // 表示名の変更
 me.patch("/", async (c) => {
-	const name = parseName(await c.req.json().catch(() => null));
+	const name = parseName(await readJson(c.req));
 	if (!name) return c.json({ error: "invalid_name", max: NAME_MAX }, 400);
 
 	const result = await c.env.DB.prepare("UPDATE users SET name = ? WHERE mail_address = ?")

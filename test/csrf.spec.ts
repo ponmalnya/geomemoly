@@ -133,3 +133,68 @@ describe("CSRF（GET 以外は同じオリジンからだけ）", () => {
 		expect(res.status).toBe(403);
 	});
 });
+
+describe("JSON を受けるルートは Content-Type: application/json 必須", () => {
+	const sameOrigin = { "Sec-Fetch-Site": "same-origin" };
+	const groupCount = async (userId: string) =>
+		(await env.DB.prepare("SELECT COUNT(*) AS n FROM groups WHERE host_user_id = ?").bind(userId).first<{ n: number }>())!.n;
+
+	it("text/plain に JSON を入れても 415 で、グループはできない（同じオリジンからでも）", async () => {
+		const u = await registerUser();
+		const before = await groupCount(u.user_id);
+		const res = await raw(u.email, "POST", "/api/groups", {
+			headers: { ...sameOrigin, "Content-Type": "text/plain" },
+			body: '{"group_name":"csrf","x":"="}',
+		});
+		expect(res.status).toBe(415);
+		expect(await res.json()).toEqual({ error: "unsupported_media_type" });
+		expect(await groupCount(u.user_id)).toBe(before);
+	});
+
+	it("Content-Type なし（type の空の Blob をボディにした fetch）も 415", async () => {
+		const u = await registerUser();
+		const res = await raw(u.email, "POST", "/api/groups", {
+			headers: sameOrigin,
+			body: new Blob(['{"group_name":"x"}']),
+		});
+		expect(res.headers.get("Content-Type")).toContain("application/json");
+		expect(res.status).toBe(415);
+	});
+
+	it.each(["application/x-www-form-urlencoded", "multipart/form-data; boundary=x", "application/json-patch+json"])(
+		"%s は 415",
+		async (type) => {
+			const u = await registerUser();
+			const res = await raw(u.email, "POST", "/api/groups", {
+				headers: { ...sameOrigin, "Content-Type": type },
+				body: '{"group_name":"x"}',
+			});
+			expect(res.status).toBe(415);
+		},
+	);
+
+	it.each(["application/json; charset=utf-8", "Application/JSON"])("%s は通る", async (type) => {
+		const u = await registerUser();
+		const res = await raw(u.email, "POST", "/api/groups", {
+			headers: { ...sameOrigin, "Content-Type": type },
+			body: '{"group_name":"ok"}',
+		});
+		expect(res.status).toBe(201);
+	});
+
+	it("/api/me の登録・名前の変更も 415", async () => {
+		const email = `ct-${crypto.randomUUID()}@example.com`;
+		const post = await raw(email, "POST", "/api/me", { headers: { ...sameOrigin, "Content-Type": "text/plain" }, body: '{"name":"a"}' });
+		expect(post.status).toBe(415);
+		const u = await registerUser("before");
+		const patch = await raw(u.email, "PATCH", "/api/me", { headers: { ...sameOrigin, "Content-Type": "text/plain" }, body: '{"name":"after"}' });
+		expect(patch.status).toBe(415);
+		expect(await (await api(u.email, "GET", "/api/me")).json()).toMatchObject({ name: "before" });
+	});
+
+	it("ボディを読まないルート（/leave など）は Content-Type を見ない", async () => {
+		const u = await registerUser();
+		const g = await createGroup(u.email);
+		expect((await raw(u.email, "POST", `/api/groups/${g}/leave`, { headers: sameOrigin })).status).toBe(200);
+	});
+});

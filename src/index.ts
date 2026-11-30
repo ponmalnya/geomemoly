@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import type { JWTVerifyGetKey } from "jose";
 import { accessAuth } from "./auth";
 import { runCleanup } from "./cleanup";
@@ -28,6 +29,8 @@ export function createApp(jwks?: JWTVerifyGetKey) {
 
 	app.notFound((c) => c.json({ error: "not_found" }, 404));
 	app.onError((err, c) => {
+		// readJson の 415 など、意図して返すエラー
+		if (err instanceof HTTPException) return err.getResponse();
 		console.error(err);
 		return c.json({ error: "internal_error" }, 500);
 	});
