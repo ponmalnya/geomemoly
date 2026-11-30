@@ -329,6 +329,16 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 			>
 				{narrow && group.me.can_invite ? "グループに招待・設定" : "グループの設定"}
 			</button>
+			<button
+				type="button"
+				className="menu-item"
+				onClick={() => {
+					close();
+					setGuideOpen(true);
+				}}
+			>
+				使い方
+			</button>
 			{narrow && (
 				<button
 					type="button"

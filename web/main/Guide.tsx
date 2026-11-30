@@ -44,6 +44,7 @@ export function Guide({ canEdit, narrow, onClose }: { canEdit: boolean; narrow: 
 						地名は、入れ終わってから{narrow ? "検索ボタン" : " Enter "}を押すと探します。
 					</p>
 				</section>
+				<p className="muted small">この説明は、グループ名のメニューの「使い方」からまた見られます。</p>
 			</div>
 		</Overlay>
 	);
