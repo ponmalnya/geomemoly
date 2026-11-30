@@ -88,7 +88,7 @@ describe("サムネの登録・差し替え", () => {
 	});
 
 	it("一覧にもサムネの URL が入る（なければ null）", async () => {
-		const { host, g, pin, path } = await setup();
+		const { host, g, path } = await setup();
 		await api(host.email, "POST", `/api/groups/${g}/pins`, { title: "no-thumb", latitude: 1, longitude: 1 });
 		await upload(host.email, path, img.JPEG);
 		const { pins } = await (await api(host.email, "GET", `/api/groups/${g}/pins`)).json<{ pins: (Pin & { title: string })[] }>();

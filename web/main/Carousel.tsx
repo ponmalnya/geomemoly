@@ -24,8 +24,11 @@ export function Carousel({ pins, selectedId, onSlide, onOpen, emptyText, compact
 	// こちらから動かした直後（scrollIntoView）は、スクロールが止まっても選び直さない。
 	// 動かす必要がなかったときはスクロールが起きないので、フラグではなく時刻で持つ
 	const programmaticUntil = useRef(0);
-	const handlers = useRef({ onSlide });
-	handlers.current = { onSlide };
+	// タイマーの中から最新の onSlide を呼ぶため。描いている最中には書き換えず、描いたあとに入れ直す
+	const latestOnSlide = useRef(onSlide);
+	useEffect(() => {
+		latestOnSlide.current = onSlide;
+	});
 
 	const index = pins.findIndex((p) => p.pin_id === selectedId);
 
@@ -58,7 +61,7 @@ export function Carousel({ pins, selectedId, onSlide, onOpen, emptyText, compact
 				}
 			}
 			const id = best?.dataset.pinId;
-			if (id) handlers.current.onSlide(id);
+			if (id) latestOnSlide.current(id);
 		}, 150);
 	}
 

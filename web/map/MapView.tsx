@@ -1,6 +1,6 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { type Ref, useEffect, useImperativeHandle, useRef } from "react";
+import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
 
 /**
  * 地図（素の Leaflet を React の ref で包んだもの）。
@@ -77,14 +77,17 @@ export function MapView({ pins, selectedId = null, onSelectPin, onMapClick, draf
 	const layerRef = useRef<L.LayerGroup | null>(null);
 	const markersRef = useRef(new Map<string, { marker: L.Marker; title: string }>());
 	const draftRef = useRef<L.Marker | null>(null);
-	// イベントの中から最新の関数を呼ぶため（Leaflet に登録し直さなくていいように）
-	const handlers = useRef({ onSelectPin, onMapClick, onDraftMove });
-	handlers.current = { onSelectPin, onMapClick, onDraftMove };
+	// Leaflet のイベントから最新の関数を呼ぶため（Leaflet に登録し直さなくていいように）
+	const selectPin = useEffectEvent((pinId: string) => onSelectPin?.(pinId));
+	const mapClick = useEffectEvent((p: LatLng) => onMapClick?.(p));
+	const draftMove = useEffectEvent((p: LatLng) => onDraftMove?.(p));
+	// 最初に表示する場所は、地図を作るときに 1 回だけ使う（あとから変わっても動かさない）
+	const [firstView] = useState(initialView);
 
 	// 地図を作る（1 回だけ。StrictMode で 2 回走っても片付けてから作り直す）
 	useEffect(() => {
 		const map = L.map(boxRef.current!, { zoomControl: true });
-		if (initialView) map.setView([initialView.lat, initialView.lng], initialView.zoom);
+		if (firstView) map.setView([firstView.lat, firstView.lng], firstView.zoom);
 		else map.setView(JAPAN.center, JAPAN.zoom);
 		// OSM 公式タイル。帰属表記（© OpenStreetMap contributors）は右下に常に出す（タイル利用規約）
 		L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -95,7 +98,7 @@ export function MapView({ pins, selectedId = null, onSelectPin, onMapClick, draf
 		// クリック（タップ）と、長押し（スマホでは長押しで contextmenu が来る）
 		const onPick = (e: L.LeafletMouseEvent) => {
 			const { lat, lng } = e.latlng.wrap(); // 横に回したときの 180 度を超えた経度を戻す
-			handlers.current.onMapClick?.({ lat, lng });
+			mapClick({ lat, lng });
 		};
 		map.on("click", onPick);
 		map.on("contextmenu", onPick);
@@ -103,36 +106,37 @@ export function MapView({ pins, selectedId = null, onSelectPin, onMapClick, draf
 		// 親の大きさが変わったら測り直す（パネルの開け閉め・画面の回転など）
 		const observer = new ResizeObserver(() => map.invalidateSize());
 		observer.observe(boxRef.current!);
+		const markers = markersRef.current;
 		return () => {
 			observer.disconnect();
 			map.remove();
 			mapRef.current = null;
 			layerRef.current = null;
-			markersRef.current.clear();
+			markers.clear();
 			draftRef.current = null;
 		};
-	}, []);
+	}, [firstView]);
 
-	// ピンが変わったらマーカーを作り直す
+	// ピンが変わったらマーカーを作り直す。ここでは全部「選んでいない」見た目で作り、
+	// 選択中のピンの見た目は下の effect（pins が変わったときも走る）で付ける。
+	// ここで selectedId を見ると、選ぶたびに全部作り直すことになる
 	useEffect(() => {
 		const layer = layerRef.current!;
 		layer.clearLayers();
 		markersRef.current.clear();
 		for (const pin of pins) {
-			const selected = pin.pin_id === selectedId;
 			const marker = L.marker([pin.latitude, pin.longitude], {
-				icon: pinIcon(pin.title, selected),
+				icon: pinIcon(pin.title, false),
 				title: pin.title,
-				zIndexOffset: selected ? 1000 : 0,
+				zIndexOffset: 0,
 				keyboard: true,
-			}).on("click", () => handlers.current.onSelectPin?.(pin.pin_id));
+			}).on("click", () => selectPin(pin.pin_id));
 			marker.addTo(layer);
 			markersRef.current.set(pin.pin_id, { marker, title: pin.title });
 		}
-		// selectedId の変化は下の effect で見る（ここで依存に入れると、選ぶたびに全部作り直すことになる）
 	}, [pins]);
 
-	// 選択中のピンだけ見た目を変える
+	// 選択中のピンだけ見た目を変える（マーカーを作り直したあとも）
 	const prevSelected = useRef<string | null>(null);
 	useEffect(() => {
 		for (const id of [prevSelected.current, selectedId]) {
@@ -146,23 +150,27 @@ export function MapView({ pins, selectedId = null, onSelectPin, onMapClick, draf
 		prevSelected.current = selectedId;
 	}, [selectedId, pins]);
 
-	// 仮のピン
+	// 仮のピン。draft は親が描くたびに作り直すことがあるので、中の値（緯度・経度・名前）で見る
+	const draftLat = draft?.lat;
+	const draftLng = draft?.lng;
+	const draftLabel = draft?.label;
+	const draggable = Boolean(onDraftMove);
 	useEffect(() => {
 		const map = mapRef.current!;
 		draftRef.current?.remove();
 		draftRef.current = null;
-		if (!draft) return;
-		const marker = L.marker([draft.lat, draft.lng], {
-			icon: draftIcon(draft.label),
-			draggable: Boolean(handlers.current.onDraftMove),
+		if (draftLat === undefined || draftLng === undefined) return;
+		const marker = L.marker([draftLat, draftLng], {
+			icon: draftIcon(draftLabel),
+			draggable,
 			zIndexOffset: 2000,
 		}).addTo(map);
 		marker.on("dragend", () => {
 			const { lat, lng } = marker.getLatLng().wrap();
-			handlers.current.onDraftMove?.({ lat, lng });
+			draftMove({ lat, lng });
 		});
 		draftRef.current = marker;
-	}, [draft?.lat, draft?.lng, draft?.label]);
+	}, [draftLat, draftLng, draftLabel, draggable]);
 
 	useImperativeHandle(
 		ref,

@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useCallback, useState } from "react";
 import { api, errorMessage, groupPath } from "../api/client";
 import type { DeletedPin, Group, GroupInvite, Member, Tag } from "../api/types";
 import { useApp } from "../AppContext";
@@ -52,8 +52,10 @@ export function InviteSection({ group }: SectionProps) {
 	const [mail, setMail] = useState("");
 	// 招待権限がないと API は 403 forbidden（＝グループ一覧の取り直しが走る）なので、権限があるときだけ読む
 	const invites = useLoad(
-		() => (group.me.can_invite ? api<{ invites: GroupInvite[] }>("GET", groupPath(group.group_id, "invites")) : Promise.resolve(null)),
-		[group.group_id, group.me.can_invite],
+		useCallback(
+			() => (group.me.can_invite ? api<{ invites: GroupInvite[] }>("GET", groupPath(group.group_id, "invites")) : Promise.resolve(null)),
+			[group.group_id, group.me.can_invite],
+		),
 	);
 	if (!group.me.can_invite) return null;
 
@@ -160,7 +162,7 @@ const PERMS = [
 export function MembersSection({ group, onChanged }: SectionProps) {
 	const toast = useToast();
 	const { me } = useApp();
-	const members = useLoad(() => api<{ members: Member[] }>("GET", groupPath(group.group_id, "members")), [group.group_id]);
+	const members = useLoad(useCallback(() => api<{ members: Member[] }>("GET", groupPath(group.group_id, "members")), [group.group_id]));
 	const [openId, setOpenId] = useState<string | null>(null);
 
 	async function setPerm(m: Member, key: (typeof PERMS)[number][0], value: boolean) {
@@ -239,7 +241,7 @@ export function MembersSection({ group, onChanged }: SectionProps) {
 // ---- タグの管理（作成・名前変更：編集権限、削除：削除権限） ----
 export function TagsSection({ group, onChanged }: SectionProps) {
 	const toast = useToast();
-	const tags = useLoad(() => api<{ tags: Tag[] }>("GET", groupPath(group.group_id, "tags")), [group.group_id]);
+	const tags = useLoad(useCallback(() => api<{ tags: Tag[] }>("GET", groupPath(group.group_id, "tags")), [group.group_id]));
 	const [newName, setNewName] = useState("");
 	const [names, setNames] = useState<Record<string, string>>({});
 	const me = group.me;
@@ -328,8 +330,13 @@ export function TagsSection({ group, onChanged }: SectionProps) {
 export function DeletedPinsSection({ group, onChanged }: SectionProps) {
 	const toast = useToast();
 	const deleted = useLoad(
-		() => (group.me.can_delete ? api<{ pins: DeletedPin[]; restore_days: number }>("GET", groupPath(group.group_id, "pins", "deleted")) : Promise.resolve(null)),
-		[group.group_id, group.me.can_delete],
+		useCallback(
+			() =>
+				group.me.can_delete
+					? api<{ pins: DeletedPin[]; restore_days: number }>("GET", groupPath(group.group_id, "pins", "deleted"))
+					: Promise.resolve(null),
+			[group.group_id, group.me.can_delete],
+		),
 	);
 	if (!group.me.can_delete) return null;
 

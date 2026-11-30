@@ -11,19 +11,15 @@ const norm = (s: string) => s.normalize("NFKC").toLowerCase();
  *   2 つを合わせて、重なりは 1 つにする。タグの絞り込み（チップ）とは関係なく、グループの全部のピンから探す
  */
 export function usePinSearch(groupId: string, tags: Tag[], q: string) {
-	const [results, setResults] = useState<PinSummary[]>([]);
-	const [loading, setLoading] = useState(false);
-	const [error, setError] = useState<string | null>(null);
+	// 最後に届いた結果と、何を探した結果か
+	const [last, setLast] = useState<{ groupId: string; tags: Tag[]; q: string; results: PinSummary[]; error: string | null } | null>(null);
+	const text = q.trim();
+	// 入力が空になったら、前の結果を捨てる（次に打ち始めたとき、古い結果ではなく「探しています…」を出す）
+	if (!text && last !== null) setLast(null);
 
 	useEffect(() => {
 		const text = q.trim();
-		if (!text) {
-			setResults([]);
-			setLoading(false);
-			setError(null);
-			return;
-		}
-		setLoading(true);
+		if (!text) return;
 		let alive = true;
 		const timer = window.setTimeout(async () => {
 			try {
@@ -45,12 +41,10 @@ export function usePinSearch(groupId: string, tags: Tag[], q: string) {
 							seen.add(p.pin_id);
 							merged.push(p);
 						}
-				setResults(merged);
-				setError(null);
+				setLast({ groupId, tags, q, results: merged, error: null });
 			} catch (err) {
-				if (alive) setError(errorMessage(err));
-			} finally {
-				if (alive) setLoading(false);
+				// 失敗しても、前の結果は出したまま
+				if (alive) setLast((l) => ({ groupId, tags, q, results: l?.results ?? [], error: errorMessage(err) }));
 			}
 		}, 300);
 		return () => {
@@ -59,7 +53,11 @@ export function usePinSearch(groupId: string, tags: Tag[], q: string) {
 		};
 	}, [groupId, tags, q]);
 
-	return { results, loading, error };
+	if (!text) return { results: [], loading: false, error: null };
+	// 今の入力（とグループ・タグ）の結果がまだ届いていなければ、探している途中。
+	// そのあいだは前の結果を出したまま
+	const loading = !(last && last.groupId === groupId && last.tags === tags && last.q === q);
+	return { results: last?.results ?? [], loading, error: last?.error ?? null };
 }
 
 /**

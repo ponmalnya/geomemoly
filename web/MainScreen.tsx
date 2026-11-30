@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { api } from "./api/client";
+import { createContext, type Ref, useContext, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
+import { api, errorMessage } from "./api/client";
 import type { Group, MyInvite, PinDetail as PinDetailType, PinSummary, Place } from "./api/types";
 import { useApp } from "./AppContext";
 import { BottomSheet } from "./main/BottomSheet";
@@ -8,7 +8,7 @@ import { PinDetail } from "./main/PinDetail";
 import { TagChips } from "./main/TagChips";
 import { GroupSwitcher, MemberAvatars } from "./main/TopBarParts";
 import { useGroupData } from "./main/useGroupData";
-import { type LatLng, type MapHandle, MapView } from "./map/MapView";
+import { type LatLng, type MapHandle, MapView, type MapViewState } from "./map/MapView";
 import { type EditorStart, PinEditor } from "./pin/PinEditor";
 import { MobileSearch } from "./search/MobileSearch";
 import { UnifiedSearch } from "./search/UnifiedSearch";
@@ -31,11 +31,11 @@ type Chrome = {
 	openAccount: () => void;
 	openInvites: () => void;
 	myInvites: MyInvite[];
-	// 設定画面でグループの中身（タグ・ピン・メンバー）を変えたら増える。地図の画面はこれを見て取り直す
-	dataVersion: number;
 };
 const ChromeContext = createContext<Chrome | null>(null);
 const useChrome = () => useContext(ChromeContext)!;
+
+const loadMyInvites = () => api<{ invites: MyInvite[] }>("GET", "/api/invites");
 
 type OverlayKind = { kind: "settings"; creating?: boolean } | { kind: "account" } | { kind: "invites" } | null;
 
@@ -45,8 +45,8 @@ type OverlayKind = { kind: "settings"; creating?: boolean } | { kind: "account" 
 export function MainScreen() {
 	const { group } = useApp();
 	const [overlay, setOverlay] = useState<OverlayKind>(null);
-	const [dataVersion, setDataVersion] = useState(0);
-	const invites = useLoad(() => api<{ invites: MyInvite[] }>("GET", "/api/invites"), []);
+	const mapScreen = useRef<MapScreenHandle>(null);
+	const invites = useLoad(loadMyInvites);
 	const myInvites = invites.data?.invites ?? [];
 
 	const chrome: Chrome = {
@@ -57,7 +57,6 @@ export function MainScreen() {
 			setOverlay({ kind: "invites" });
 		},
 		myInvites,
-		dataVersion,
 	};
 	const close = () => setOverlay(null);
 
@@ -65,12 +64,13 @@ export function MainScreen() {
 		<ChromeContext.Provider value={chrome}>
 			{group ? (
 				// グループが変わったら中身を作り直す（地図の位置・選択・検索などを持ち越さない）
-				<MapScreen key={group.group_id} group={group} />
+				<MapScreen key={group.group_id} ref={mapScreen} group={group} />
 			) : (
 				<NoGroupScreen reloadInvites={invites.reload} />
 			)}
 			{overlay?.kind === "settings" && (
-				<GroupSettings onClose={close} onChanged={() => setDataVersion((v) => v + 1)} startCreating={overlay.creating} />
+				// 設定画面でグループの中身（タグ・ピン・メンバー）を変えたら、地図の画面に取り直させる
+				<GroupSettings onClose={close} onChanged={() => mapScreen.current?.reloadAll()} startCreating={overlay.creating} />
 			)}
 			{overlay?.kind === "account" && <AccountScreen onClose={close} />}
 			{overlay?.kind === "invites" && (
@@ -136,21 +136,26 @@ function NoGroupScreen({ reloadInvites }: { reloadInvites: () => void }) {
  *   下：ボトムシート（閉：カルーセルと選択中のピン名・「〜の詳細を見る」、開：詳細・「地図に戻る」）
  *   「ピンを追加」の丸ボタン（FAB）は地図の右下。シートの高さが変わると一緒に動く
  */
-function MapScreen({ group }: { group: Group }) {
+type MapScreenHandle = {
+	// タグ・メンバー・ピン・詳細を取り直す（設定画面で変えたあと）
+	reloadAll: () => void;
+};
+
+function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> }) {
 	const { groups, switchGroup, me } = useApp();
 	const chrome = useChrome();
 	const toast = useToast();
 	const data = useGroupData(group);
-	const { pins, tags, tagIds, members, fitKey } = data;
+	const { pins, tags, tagIds, members, reloadTags, reloadMembers, reloadPins } = data;
 	const mapRef = useRef<MapHandle>(null);
-	const [selectedId, setSelectedId] = useState<string | null>(null);
-	const [panelOpen, setPanelOpen] = useState(false);
+	// 選んでいるピンと、その詳細を開いているか
+	const [selection, setSelection] = useState<{ pinId: string; open: boolean } | null>(null);
 	// 編集のあとなどに増やして、詳細を取り直す
 	const [detailKey, setDetailKey] = useState(0);
 	// 地名検索で選んだ場所・地図を押した場所（仮のピン）。ここから「ピンを立てる」へ
 	const [draft, setDraft] = useState<(LatLng & { label?: string }) | null>(null);
-	// ピンの登録・編集の画面（null なら閉じている）
-	const [editor, setEditor] = useState<EditorStart | null>(null);
+	// ピンの登録・編集の画面（null なら閉じている）。view は開いたときの地図の表示（同じ位置で開く）
+	const [editor, setEditor] = useState<{ start: EditorStart; view: MapViewState } | null>(null);
 	const canEdit = group.me.can_edit;
 	const narrow = useIsNarrow();
 	// スマホの全画面検索（S②）
@@ -158,70 +163,96 @@ function MapScreen({ group }: { group: Group }) {
 	// 「写真から」：押したその場で写真を選ばせて、選んだら登録画面を開く（S③）
 	const photoInput = useRef<HTMLInputElement>(null);
 
-	// 設定画面でタグ・ピン・メンバーを変えたら取り直す（詳細も）
-	const firstVersion = useRef(chrome.dataVersion);
+	// グループを開いたら全部読んで、ピンが全部入るように地図を合わせる。
+	// グループが変わったらこの画面ごと作り直す（key）ので、開いたときの 1 回だけ走る
 	useEffect(() => {
-		if (chrome.dataVersion === firstVersion.current) return;
-		data.reloadTags();
-		data.reloadMembers();
-		data.reloadPins();
-		setDetailKey((k) => k + 1);
-	}, [chrome.dataVersion]);
-
-	// グループを開いたとき・絞り込みを変えたときは、ピンが全部入るように地図を合わせる
-	useEffect(() => {
-		if (fitKey > 0) mapRef.current?.fitPins(pins);
-		// pins は fitKey と同時に変わる。pins だけ変わったとき（編集のあとなど）は合わせない
-	}, [fitKey]);
-
-	// 絞り込みを解いた直後など、一覧が届く前に選んだピンを消さないため
-	const pendingSelect = useRef(false);
-
-	// 選んでいたピンが一覧から消えたら（削除・絞り込み）選択を外す
-	useEffect(() => {
-		if (selectedId && !pins.some((p) => p.pin_id === selectedId) && !pendingSelect.current) {
-			setSelectedId(null);
-			setPanelOpen(false);
-		}
-	}, [pins, selectedId]);
-
-	const selectPin = useCallback(
-		(pin: Pick<PinSummary, "pin_id" | "latitude" | "longitude">, opts: { open?: boolean; fly?: boolean } = {}) => {
-			setSelectedId(pin.pin_id);
-			if (opts.open) setPanelOpen(true);
-			if (opts.fly !== false) mapRef.current?.flyTo({ lat: pin.latitude, lng: pin.longitude });
-		},
-		[],
-	);
+		Promise.all([
+			reloadTags(),
+			reloadMembers(),
+			reloadPins().then((next) => {
+				if (next) mapRef.current?.fitPins(next);
+			}),
+		]).catch((err) => toast(errorMessage(err)));
+	}, [reloadTags, reloadMembers, reloadPins, toast]);
 
 	const byId = (id: string) => pins.find((p) => p.pin_id === id);
 
-	// 登録した場所の検索結果を選んだ：タグの絞り込みは「すべて」に戻して、そのピンを選ぶ
+	// 一覧にないピン（削除した・絞り込みで外れた・一覧がまだ届いていない）は、選んでいない扱いにする。
+	// 詳細も閉じている扱い
+	const selected = selection ? byId(selection.pinId) : undefined;
+	const selectedId = selected?.pin_id ?? null;
+	const panelOpen = Boolean(selected && selection?.open);
+
+	// スマホでシートを開け閉めしたら、地図が縮む・伸びるので、選択中のピンが見える位置に寄せ直す。
+	// 地図の大きさが変わり終わるのを待つ（250ms）。続けて開け閉めしたら、最後の 1 回だけ寄せる
+	const recenterTimer = useRef<number | undefined>(undefined);
+	function recenterAfterSheet(pin: Pick<PinSummary, "latitude" | "longitude"> | undefined) {
+		if (!narrow || !pin) return;
+		window.clearTimeout(recenterTimer.current);
+		recenterTimer.current = window.setTimeout(() => mapRef.current?.flyTo({ lat: pin.latitude, lng: pin.longitude }), 250);
+	}
+
+	function setPanelOpen(open: boolean) {
+		if (open !== panelOpen) recenterAfterSheet(selected);
+		setSelection((s) => s && { ...s, open });
+	}
+
+	// 選び直しても、詳細は開いたまま（open を渡すと開く）
+	function selectPin(pin: Pick<PinSummary, "pin_id" | "latitude" | "longitude">, opts: { open?: boolean; fly?: boolean } = {}) {
+		const open = Boolean(opts.open) || panelOpen;
+		if (open !== panelOpen) recenterAfterSheet(pin);
+		setSelection({ pinId: pin.pin_id, open });
+		if (opts.fly !== false) mapRef.current?.flyTo({ lat: pin.latitude, lng: pin.longitude });
+	}
+
+	// 取り直した一覧に、選んでいたピンがなければ選択を外す。
+	// 外しておかないと、あとで絞り込みを戻したときに、前に選んでいたピンがまた選ばれて詳細が開く
+	function dropSelectionIfGone(next: PinSummary[]) {
+		setSelection((s) => (s && next.some((p) => p.pin_id === s.pinId) ? s : null));
+	}
+
+	// 登録した場所の検索結果を選んだ：タグの絞り込みは「すべて」に戻して、そのピンを選ぶ。
+	// 一覧が届く前に選んでも、届いた時点で選ばれた状態になる（選択は一覧から引き直すので）
 	async function pickSearchedPin(pin: PinSummary) {
 		setDraft(null);
-		if (tagIds.length > 0) {
-			pendingSelect.current = true;
-			try {
-				await data.setTagIds([], { fit: false });
-			} finally {
-				pendingSelect.current = false;
-			}
-		}
+		if (tagIds.length > 0) await data.setTagIds([]);
 		setSearchOpen(false);
 		selectPin(pin, { open: !narrow });
 	}
 
+	// タグの絞り込みを変えた：ピンが全部入るように地図を合わせる
+	async function changeTags(ids: string[]) {
+		const next = await data.setTagIds(ids);
+		if (!next) return;
+		mapRef.current?.fitPins(next);
+		dropSelectionIfGone(next);
+	}
+
+	// 中で使う関数が描くたびに変わるので、毎回作り直す（deps を渡さない）
+	useImperativeHandle(ref, () => ({
+		reloadAll() {
+			reloadTags();
+			reloadMembers();
+			reloadPins().then((next) => {
+				if (next) dropSelectionIfGone(next);
+			});
+			setDetailKey((k) => k + 1);
+		},
+	}));
+
 	function openEditor(start: EditorStart) {
 		setDraft(null);
-		setEditor(start);
+		setEditor({ start, view: mapRef.current?.getView() ?? { lat: 36.5, lng: 137.5, zoom: 5 } });
 	}
 
 	async function onSaved(pin: PinDetailType, message: string) {
 		setEditor(null);
 		toast(message);
 		setDetailKey((k) => k + 1);
-		await data.reloadPins();
+		const next = await data.reloadPins();
 		selectPin(pin, { open: true });
+		// 絞り込み中に、タグを変えて一覧から外れたとき
+		if (next) dropSelectionIfGone(next);
 	}
 
 	function pickPlace(place: Place) {
@@ -230,18 +261,11 @@ function MapScreen({ group }: { group: Group }) {
 		mapRef.current?.flyTo({ lat: place.latitude, lng: place.longitude }, { zoom: 15 });
 	}
 
-	// スマホでシートを開け閉めしたら、地図が縮む・伸びるので、選択中のピンが見える位置に寄せ直す
-	const selected = selectedId ? byId(selectedId) : undefined;
-	useEffect(() => {
-		if (!narrow || !selected) return;
-		const t = window.setTimeout(() => mapRef.current?.flyTo({ lat: selected.latitude, lng: selected.longitude }), 250);
-		return () => window.clearTimeout(t);
-	}, [panelOpen, narrow]);
-
 	// Esc で詳細を閉じる
+	const closePanel = useEffectEvent(() => setPanelOpen(false));
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
-			if (e.key === "Escape" && !(e.target instanceof HTMLInputElement)) setPanelOpen(false);
+			if (e.key === "Escape" && !(e.target instanceof HTMLInputElement)) closePanel();
 		};
 		document.addEventListener("keydown", onKey);
 		return () => document.removeEventListener("keydown", onKey);
@@ -292,20 +316,18 @@ function MapScreen({ group }: { group: Group }) {
 		</>
 	);
 
-	const detail = selectedId && (
+	const detail = selected && (
 		<PinDetail
 			group={group}
-			pinId={selectedId}
+			pinId={selected.pin_id}
 			reloadKey={detailKey}
 			onEdit={(pin) => openEditor({ mode: "edit", pin })}
 			onDeleted={() => {
-				setPanelOpen(false);
-				setSelectedId(null);
+				setSelection(null);
 				data.reloadPins();
 			}}
 			onGone={() => {
-				setPanelOpen(false);
-				setSelectedId(null);
+				setSelection(null);
 				data.reloadPins();
 			}}
 			footer={
@@ -399,7 +421,7 @@ function MapScreen({ group }: { group: Group }) {
 					</div>
 				)}
 				<div className="map-overlay-top">
-					<TagChips tags={tags} selected={tagIds} onChange={(ids) => data.setTagIds(ids)} />
+					<TagChips tags={tags} selected={tagIds} onChange={changeTags} />
 				</div>
 				{narrow && canEdit && !draft && (
 					<div className="fab-wrap">
@@ -431,7 +453,7 @@ function MapScreen({ group }: { group: Group }) {
 						</Popover>
 					</div>
 				)}
-				{!narrow && panelOpen && selectedId && (
+				{!narrow && panelOpen && (
 					<aside className="detail-panel" aria-label="ピンの詳細">
 						<button type="button" className="icon close" aria-label="閉じる" onClick={() => setPanelOpen(false)}>
 							×
@@ -442,7 +464,7 @@ function MapScreen({ group }: { group: Group }) {
 			</div>
 			{narrow ? (
 				<BottomSheet
-					expanded={panelOpen && Boolean(selectedId)}
+					expanded={panelOpen}
 					onExpandedChange={setPanelOpen}
 					canExpand={Boolean(selectedId)}
 					collapsed={
@@ -488,8 +510,8 @@ function MapScreen({ group }: { group: Group }) {
 					group={group}
 					tags={tags}
 					pins={pins}
-					start={editor}
-					initialView={mapRef.current?.getView() ?? { lat: 36.5, lng: 137.5, zoom: 5 }}
+					start={editor.start}
+					initialView={editor.view}
 					reloadTags={data.reloadTags}
 					onCancel={() => setEditor(null)}
 					onSaved={onSaved}
