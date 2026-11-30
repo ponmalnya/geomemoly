@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect } from "react";
 
 /**
- * 画面の上に重ねて開く全画面の箱（招待・グループ設定、アカウント、自分宛ての招待）。
+ * 画面の上に重ねて開く全画面の箱（グループに招待、グループの設定、アカウント、自分宛ての招待）。
  * PC では真ん中に幅を絞って出し、スマホでは全画面。Esc・「閉じる」で閉じる
  */
 export function Overlay({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {

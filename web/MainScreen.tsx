@@ -16,20 +16,22 @@ import { PinSearchBox, PlaceSearchBox } from "./search/TopBarSearch";
 import { AccountScreen } from "./settings/AccountScreen";
 import { CreateGroupForm } from "./settings/CreateGroupForm";
 import { GroupSettings } from "./settings/GroupSettings";
+import { InviteScreen } from "./settings/InviteScreen";
 import { MyInvitesList } from "./settings/MyInvites";
 import { Overlay } from "./ui/Overlay";
 import { GUIDE_SEEN_KEY, loadLastPin, loadString, saveLastPin, saveString } from "./storage";
 import { useToast } from "./ui/Toast";
 import { useLoad } from "./useLoad";
 import { useIsNarrow } from "./useMedia";
-import { Popover } from "./ui/Popover";
 
 /**
- * 上のバーから開く画面（招待・グループ設定、アカウント、自分宛ての招待）。
+ * 上のバーから開く画面（グループに招待、グループの設定、アカウント、自分宛ての招待）。
  * グループを切り替えると地図の画面は作り直す（key）ので、これらはその外側で持つ
  */
 type Chrome = {
 	openSettings: (opts?: { creating?: boolean }) => void;
+	// 今いるグループに招待する画面。招待できる人にだけボタンを出す
+	openGroupInvite: () => void;
 	openAccount: () => void;
 	openInvites: () => void;
 	myInvites: MyInvite[];
@@ -39,7 +41,7 @@ const useChrome = () => useContext(ChromeContext)!;
 
 const loadMyInvites = () => api<{ invites: MyInvite[] }>("GET", "/api/invites");
 
-type OverlayKind = { kind: "settings"; creating?: boolean } | { kind: "account" } | { kind: "invites" } | null;
+type OverlayKind = { kind: "settings"; creating?: boolean } | { kind: "groupInvite" } | { kind: "account" } | { kind: "invites" } | null;
 
 /**
  * ログイン・登録が済んだあとの画面。グループがなければ案内（作る・招待に参加する）だけ出す
@@ -53,6 +55,7 @@ export function MainScreen() {
 
 	const chrome: Chrome = {
 		openSettings: (opts) => setOverlay({ kind: "settings", creating: opts?.creating }),
+		openGroupInvite: () => setOverlay({ kind: "groupInvite" }),
 		openAccount: () => setOverlay({ kind: "account" }),
 		openInvites: () => {
 			invites.reload();
@@ -74,6 +77,7 @@ export function MainScreen() {
 				// 設定画面でグループの中身（タグ・ピン・メンバー）を変えたら、地図の画面に取り直させる
 				<GroupSettings onClose={close} onChanged={() => mapScreen.current?.reloadAll()} startCreating={overlay.creating} />
 			)}
+			{overlay?.kind === "groupInvite" && group && <InviteScreen group={group} onClose={close} />}
 			{overlay?.kind === "account" && <AccountScreen onClose={close} />}
 			{overlay?.kind === "invites" && (
 				<Overlay title="自分宛ての招待" onClose={close}>
@@ -162,8 +166,6 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 	const narrow = useIsNarrow();
 	// スマホの全画面検索（S②）
 	const [searchOpen, setSearchOpen] = useState(false);
-	// 「写真から」：押したその場で写真を選ばせて、選んだら登録画面を開く（S③）
-	const photoInput = useRef<HTMLInputElement>(null);
 	// 使い方の説明。この端末で初めて地図の画面に入ったときに出す。閉じたら見たことにする
 	const [guideOpen, setGuideOpen] = useState(() => loadString(GUIDE_SEEN_KEY) === null);
 	function closeGuide() {
@@ -319,6 +321,18 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 			>
 				＋ 新しいグループ
 			</button>
+			{narrow && group.me.can_invite && (
+				<button
+					type="button"
+					className="menu-item"
+					onClick={() => {
+						close();
+						chrome.openGroupInvite();
+					}}
+				>
+					グループに招待
+				</button>
+			)}
 			<button
 				type="button"
 				className="menu-item"
@@ -327,7 +341,7 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 					chrome.openSettings();
 				}}
 			>
-				{narrow && group.me.can_invite ? "グループに招待・設定" : "グループの設定"}
+				グループの設定
 			</button>
 			<button
 				type="button"
@@ -417,18 +431,18 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 					<div className="spacer" />
 					<MemberAvatars members={members} onClick={() => chrome.openSettings()} />
 					<MyInvitesButton />
+					{group.me.can_invite && (
+						<button type="button" onClick={chrome.openGroupInvite}>
+							グループに招待
+						</button>
+					)}
 					<button type="button" onClick={() => chrome.openSettings()}>
-						{group.me.can_invite ? "グループに招待" : "グループの設定"}
+						グループの設定
 					</button>
 					{canEdit && (
-						<>
-							<button type="button" onClick={() => photoInput.current?.click()}>
-								写真から
-							</button>
-							<button type="button" className="primary" onClick={() => openEditor({ mode: "create" })}>
-								＋ ピンを追加
-							</button>
-						</>
+						<button type="button" className="primary" onClick={() => openEditor({ mode: "create" })}>
+							＋ ピンを追加
+						</button>
 					)}
 					<AccountButton />
 				</header>
@@ -476,32 +490,9 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 				</div>
 				{narrow && canEdit && !draft && (
 					<div className="fab-wrap">
-						<Popover label="＋" buttonClass="fab" ariaLabel="ピンを追加" align="right" up>
-							{(close) => (
-								<div className="menu">
-									<button
-										type="button"
-										className="menu-item"
-										onClick={() => {
-											close();
-											photoInput.current?.click();
-										}}
-									>
-										写真から登録
-									</button>
-									<button
-										type="button"
-										className="menu-item"
-										onClick={() => {
-											close();
-											openEditor({ mode: "create" });
-										}}
-									>
-										場所を選んで登録
-									</button>
-								</div>
-							)}
-						</Popover>
+						<button type="button" className="fab" aria-label="ピンを追加" onClick={() => openEditor({ mode: "create" })}>
+							＋
+						</button>
 					</div>
 				)}
 				{!narrow && panelOpen && (
@@ -536,17 +527,6 @@ function MapScreen({ group, ref }: { group: Group; ref?: Ref<MapScreenHandle> })
 			) : (
 				carousel
 			)}
-			<input
-				ref={photoInput}
-				type="file"
-				accept="image/jpeg,image/png,image/webp,image/*"
-				hidden
-				onChange={(e) => {
-					const file = e.target.files?.[0];
-					e.target.value = ""; // 同じ写真を選び直しても change が来るように
-					if (file) openEditor({ mode: "create", file });
-				}}
-			/>
 			{searchOpen && (
 				<MobileSearch
 					groupId={group.group_id}

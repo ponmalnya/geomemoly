@@ -2,15 +2,14 @@ import { useState } from "react";
 import { useApp } from "../AppContext";
 import { Overlay } from "../ui/Overlay";
 import { CreateGroupForm } from "./CreateGroupForm";
-import { DeletedPinsSection, DissolveSection, GroupNameSection, InviteSection, LeaveSection, MembersSection, TagsSection } from "./sections";
+import { DeletedPinsSection, DissolveSection, GroupNameSection, LeaveSection, MembersSection, TagsSection } from "./sections";
 
 /**
- * ③ 招待・グループ設定。
- *   左：招待するグループを選ぶ（今いるグループが最初に選ばれている）＋「＋ 新しいグループ」
- *   右：グループ名／メールで招待（権限は選ばない）／招待中の人（メンバーとは分ける：本人の判断）／
- *       メンバー（オーナー / 編集できる / 閲覧のみ）／タグ／削除済みのピン／グループを抜ける／
+ * ③ グループの設定。
+ *   左：設定するグループを選ぶ（今いるグループが最初に選ばれている）＋「＋ 新しいグループ」
+ *   右：グループ名／メンバー（オーナー / 編集できる / 閲覧のみ）／タグ／削除済みのピン／グループを抜ける／
  *       いちばん下に離して、グループを解散する（ホストのみ）
- * 招待リンクは作らない（本人の判断：公開するときに認証の差し替えと一緒にやる）
+ * 招待（メールで招待・招待中の人）は「グループに招待」の画面に分けた（InviteScreen、#57）
  */
 export function GroupSettings({ onClose, onChanged, startCreating = false }: { onClose: () => void; onChanged: () => void; startCreating?: boolean }) {
 	const { groups, group: current } = useApp();
@@ -25,7 +24,7 @@ export function GroupSettings({ onClose, onChanged, startCreating = false }: { o
 	}
 
 	return (
-		<Overlay title="招待・グループの設定" onClose={onClose} wide>
+		<Overlay title="グループの設定" onClose={onClose} wide>
 			<div className="settings">
 				<nav className="settings-groups" aria-label="グループ">
 					<h2>グループ</h2>
@@ -64,9 +63,7 @@ export function GroupSettings({ onClose, onChanged, startCreating = false }: { o
 					) : (
 						// グループを変えたら中身を作り直す（入力途中の値を持ち越さない）
 						<div key={group.group_id}>
-							<p className="muted small">招待された人は、このグループのピンだけ見られます。</p>
 							<GroupNameSection group={group} onChanged={onChanged} />
-							<InviteSection group={group} onChanged={onChanged} />
 							<MembersSection group={group} onChanged={onChanged} />
 							<TagsSection group={group} onChanged={onChanged} />
 							<DeletedPinsSection group={group} onChanged={onChanged} />
