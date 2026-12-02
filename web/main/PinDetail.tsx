@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ApiError, api, errorMessage, groupPath } from "../api/client";
 import type { Group, PinDetail as Pin } from "../api/types";
 import { formatDateTime, visitText } from "../format";
-import { toUploadImage } from "../photo";
+import { HeicError, toUploadImage } from "../photo";
 import { uploadThumbnail } from "../pin/thumbnail";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { useToast } from "../ui/Toast";
@@ -40,6 +40,8 @@ export function PinDetail({ group, pinId, reloadKey = 0, onEdit, onDeleted, onGo
 	const fileRef = useRef<HTMLInputElement>(null);
 	// サムネを送っている最中のピン。送っているあいだに別のピンへ切り替えても、そちらは「送信中」にしない
 	const [uploadingFor, setUploadingFor] = useState<string | null>(null);
+	// HEIC を JPEG にできなかったピン。「サムネイルを追加」の枠の中にその旨を出す（別のピンでは出さない）
+	const [heicFailedFor, setHeicFailedFor] = useState<string | null>(null);
 
 	// onGone は親が描くたびに作り直すので、依存に入れると取り直しが続く。
 	// useEffectEvent で包んで、取り直さずに最新の onGone を呼ぶ
@@ -73,6 +75,7 @@ export function PinDetail({ group, pinId, reloadKey = 0, onEdit, onDeleted, onGo
 
 	async function addThumbnail(p: Pin, file: File) {
 		setUploadingFor(p.pin_id);
+		setHeicFailedFor(null);
 		try {
 			// 登録・編集の画面と同じく、canvas で描き直して（EXIF・位置情報が消える）2MB 以下にしてから送る
 			const blob = await toUploadImage(file);
@@ -82,7 +85,8 @@ export function PinDetail({ group, pinId, reloadKey = 0, onEdit, onDeleted, onGo
 			toast("サムネイルを追加しました");
 			onThumbnailAdded?.();
 		} catch (err) {
-			toast(errorMessage(err));
+			if (err instanceof HeicError) setHeicFailedFor(p.pin_id);
+			else toast(errorMessage(err));
 		} finally {
 			setUploadingFor(null);
 		}
@@ -101,12 +105,22 @@ export function PinDetail({ group, pinId, reloadKey = 0, onEdit, onDeleted, onGo
 						onClick={() => fileRef.current?.click()}
 						disabled={uploadingFor === pin.pin_id}
 					>
-						{uploadingFor === pin.pin_id ? "送っています…" : "サムネイルを追加"}
+						{uploadingFor === pin.pin_id ? (
+							"送っています…"
+						) : heicFailedFor === pin.pin_id ? (
+							<span className="photo-error">
+								HEIC の写真を読み込めませんでした
+								<br />
+								<span className="small">JPEG にしてから、もう一度押して選んでください</span>
+							</span>
+						) : (
+							"サムネイルを追加"
+						)}
 					</button>
 					<input
 						ref={fileRef}
 						type="file"
-						accept="image/jpeg,image/png,image/webp,image/*"
+						accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,image/*"
 						hidden
 						onChange={(e) => {
 							const file = e.target.files?.[0];

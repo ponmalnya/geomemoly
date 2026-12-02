@@ -2,7 +2,7 @@ import { type DragEvent, type FormEvent, useEffect, useRef, useState } from "rea
 import { api, errorMessage, groupPath } from "../api/client";
 import type { Group, PinDetail, PinSummary, Place, ReversePlace, Tag } from "../api/types";
 import { type LatLng, type MapHandle, MapView, type MapViewState } from "../map/MapView";
-import { type Exif, fillVisitFromPhoto, readExif, toUploadImage } from "../photo";
+import { type Exif, fillVisitFromPhoto, HeicError, readExif, toUploadImage } from "../photo";
 import { usePlaceSearch } from "../search/useSearch";
 import { useToast } from "../ui/Toast";
 import { uploadThumbnail } from "./thumbnail";
@@ -75,6 +75,8 @@ export function PinEditor({ group, tags, pins, start, initialView, reloadTags, o
 	const [preview, setPreview] = useState<string | null>(editing?.thumbnail_url ?? null);
 	const [removeThumb, setRemoveThumb] = useState(false);
 	const [photoBusy, setPhotoBusy] = useState(false);
+	// HEIC を JPEG にできなかったときの文言。サムネの枠の中に出す。次に写真を選んだら消す
+	const [photoError, setPhotoError] = useState<string | null>(null);
 	const [suggestion, setSuggestion] = useState<PhotoSuggestion>(null);
 	const [dragOver, setDragOver] = useState(false);
 	const [saving, setSaving] = useState(false);
@@ -104,6 +106,7 @@ export function PinEditor({ group, tags, pins, start, initialView, reloadTags, o
 
 	async function takePhoto(file: File) {
 		setPhotoBusy(true);
+		setPhotoError(null);
 		try {
 			let exif: Exif;
 			let blob: Blob;
@@ -111,7 +114,8 @@ export function PinEditor({ group, tags, pins, start, initialView, reloadTags, o
 				exif = await readExif(file); // 描き直す前の元の写真から読む
 				blob = await toUploadImage(file);
 			} catch (err) {
-				toast(errorMessage(err));
+				if (err instanceof HeicError) setPhotoError(err.message);
+				else toast(errorMessage(err));
 				return;
 			}
 			setUpload(blob);
@@ -268,6 +272,11 @@ export function PinEditor({ group, tags, pins, start, initialView, reloadTags, o
 							) : (
 								<span className="muted small">ここに写真をドラッグ＆ドロップ</span>
 							)}
+							{photoError && (
+								<p className="photo-error small" role="alert">
+									{photoError}
+								</p>
+							)}
 							<div className="row">
 								<button type="button" onClick={() => fileRef.current?.click()} disabled={photoBusy}>
 									{photoBusy ? "読み込み中…" : preview && !removeThumb ? "写真を変える" : "写真を選ぶ"}
@@ -282,7 +291,7 @@ export function PinEditor({ group, tags, pins, start, initialView, reloadTags, o
 							<input
 								ref={fileRef}
 								type="file"
-								accept="image/jpeg,image/png,image/webp,image/*"
+								accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,image/*"
 								hidden
 								onChange={(e) => {
 									onFiles(e.target.files);

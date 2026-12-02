@@ -112,18 +112,18 @@ function parseTiff(v: DataView, t: number): Exif {
 
 /**
  * canvas で描き直した JPEG（Blob）を返す。EXIF・位置情報は入らない。
- * 縦横の向きは、ブラウザが <img> を描くときに EXIF の向きを反映してくれるので、それをそのまま描く
+ * 縦横の向きは、ブラウザが <img> を描くときに EXIF の向きを反映してくれるので、それをそのまま描く。
+ * ブラウザが読めない HEIC（Chrome など）は、先に端末の中で JPEG にしてから同じように描き直す（heicToJpeg）
  */
 export async function toUploadImage(file: Blob): Promise<Blob> {
-	const url = URL.createObjectURL(file);
+	const img = await decodeImage(file).catch(async () => {
+		const jpeg = await heicToJpeg(file);
+		if (!jpeg) throw new Error("この画像は読み込めません（JPEG・PNG・WebP・HEIC を選んでください）");
+		return decodeImage(jpeg).catch(() => {
+			throw new HeicError();
+		});
+	});
 	try {
-		const img = new Image();
-		img.src = url;
-		try {
-			await img.decode();
-		} catch {
-			throw new Error("この画像は読み込めません（HEIC などは JPEG にしてから選んでください）");
-		}
 		let scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
 		for (let round = 0; round < 6; round++) {
 			const canvas = document.createElement("canvas");
@@ -138,7 +138,46 @@ export async function toUploadImage(file: Blob): Promise<Blob> {
 		}
 		throw new Error("画像を 2MB 以下にできませんでした");
 	} finally {
-		URL.revokeObjectURL(url);
+		URL.revokeObjectURL(img.src);
+	}
+}
+
+// <img> に読ませる。読めなければ reject（URL はここで片付ける）。読めたら URL は呼んだ側で片付ける
+async function decodeImage(blob: Blob): Promise<HTMLImageElement> {
+	const img = new Image();
+	img.src = URL.createObjectURL(blob);
+	try {
+		await img.decode();
+		return img;
+	} catch (err) {
+		URL.revokeObjectURL(img.src);
+		throw err;
+	}
+}
+
+/**
+ * HEIC なら JPEG にして返す。HEIC でなければ null。
+ * heic-to（LGPL-3.0、本人の判断：更新が続いているから）は大きい（約 3MB）ので、HEIC を選んだときだけ読み込む（別のファイルになる）。
+ * heic-to は改造せずに使う（LGPL）。CSP の 'unsafe-eval' がいらない "heic-to/csp" の方を使う。
+ * ここで出る JPEG もこのあと canvas で描き直すので、EXIF・位置情報は送らない
+ */
+async function heicToJpeg(file: Blob): Promise<Blob | null> {
+	const { heicTo, isHeic } = await import("heic-to/csp");
+	if (!(await isHeic(new File([file], "photo")))) return null;
+	try {
+		return await heicTo({ blob: file, type: "image/jpeg", quality: 0.92 });
+	} catch {
+		throw new HeicError();
+	}
+}
+
+/**
+ * HEIC だと分かったのに JPEG にできなかった。画面ではトーストではなく、サムネの枠の中に出す（本人の判断）
+ */
+export class HeicError extends Error {
+	constructor() {
+		super("HEIC の写真を読み込めませんでした。JPEG にしてから選んでください");
+		this.name = "HeicError";
 	}
 }
 
