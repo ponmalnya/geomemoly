@@ -4,6 +4,7 @@ import type { Group, PinDetail as Pin } from "../api/types";
 import { formatDateTime, visitText } from "../format";
 import { toUploadImage } from "../photo";
 import { uploadThumbnail } from "../pin/thumbnail";
+import { useConfirm } from "../ui/ConfirmDialog";
 import { useToast } from "../ui/Toast";
 
 /**
@@ -31,6 +32,7 @@ type Props = {
 
 export function PinDetail({ group, pinId, reloadKey = 0, onEdit, onDeleted, onGone, onThumbnailAdded, footer }: Props) {
 	const toast = useToast();
+	const confirm = useConfirm();
 	const [loaded, setLoaded] = useState<Pin | null>(null);
 	// 別のピンに切り替えた直後は、前のピンの詳細を出さない（届くまで「読み込み中」）。
 	// 同じピンを取り直しているあいだは、前の中身を出したまま
@@ -58,7 +60,8 @@ export function PinDetail({ group, pinId, reloadKey = 0, onEdit, onDeleted, onGo
 	}, [group.group_id, pinId, reloadKey, toast]);
 
 	async function remove(p: Pin) {
-		if (!confirm(`「${p.title}」を削除しますか？\nしばらくの間は「削除済み」から戻せます。`)) return;
+		if (!(await confirm({ message: `「${p.title}」を削除しますか？\nしばらくの間は「削除済み」から戻せます。`, confirmLabel: "削除する" })))
+			return;
 		try {
 			await api("DELETE", groupPath(group.group_id, "pins", p.pin_id));
 			toast("削除しました");
