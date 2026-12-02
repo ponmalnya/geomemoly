@@ -198,6 +198,47 @@ button:focus-visible {
 	display: none;
 }
 
+/* ---- 確認のダイアログ（window.confirm の代わり）---- */
+.confirm-dialog {
+	width: min(400px, calc(100% - 32px));
+	border: none;
+	border-radius: var(--radius);
+	padding: 20px;
+	box-shadow: var(--shadow);
+	color: var(--text);
+}
+.confirm-dialog::backdrop {
+	background: rgba(0, 0, 0, 0.4);
+}
+.confirm-dialog-message {
+	margin: 0 0 16px;
+	white-space: pre-line;
+}
+.confirm-dialog-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+/* 3 秒待つボタン：待っているあいだは灰色、押せるようになったら赤 */
+.confirm-dialog button.waiting,
+.confirm-dialog button.danger-strong {
+	transition:
+		background-color 0.3s,
+		border-color 0.3s,
+		color 0.3s;
+}
+.confirm-dialog button.waiting:disabled {
+	opacity: 1;
+	background: var(--bg-soft);
+	border-color: var(--line);
+	color: var(--muted);
+}
+.confirm-dialog button.danger-strong {
+	background: var(--danger);
+	border-color: var(--danger);
+	color: #fff;
+}
+
 .small {
 	font-size: 13px;
 }

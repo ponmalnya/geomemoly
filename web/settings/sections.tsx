@@ -3,6 +3,7 @@ import { api, errorMessage, groupPath } from "../api/client";
 import type { DeletedPin, Group, GroupInvite, Member, Tag } from "../api/types";
 import { useApp } from "../AppContext";
 import { formatDateTime, initial } from "../format";
+import { useConfirm } from "../ui/ConfirmDialog";
 import { useToast } from "../ui/Toast";
 import { useLoad } from "../useLoad";
 import { extraPermissions, roleLabel } from "./role";
@@ -51,6 +52,7 @@ export function GroupNameSection({ group, onChanged }: SectionProps) {
 // 招待しても参加するまではメンバーは変わらないので、onChanged は受け取らない（招待中の人の一覧はここで取り直す）
 export function InviteSection({ group }: { group: Group }) {
 	const toast = useToast();
+	const confirm = useConfirm();
 	const [mail, setMail] = useState("");
 	// 招待権限がないと API は 403 forbidden（＝グループ一覧の取り直しが走る）なので、権限があるときだけ読む
 	const invites = useLoad(
@@ -74,7 +76,7 @@ export function InviteSection({ group }: { group: Group }) {
 	}
 
 	async function cancel(inv: GroupInvite) {
-		if (!confirm(`${inv.mail_address} への招待を取り消しますか？`)) return;
+		if (!(await confirm({ message: `${inv.mail_address} への招待を取り消しますか？`, confirmLabel: "取り消す" }))) return;
 		try {
 			await api("DELETE", groupPath(group.group_id, "invites", inv.invite_id));
 			toast("取り消しました");
@@ -163,6 +165,7 @@ const PERMS = [
 
 export function MembersSection({ group, onChanged }: SectionProps) {
 	const toast = useToast();
+	const confirm = useConfirm();
 	const { me } = useApp();
 	const members = useLoad(useCallback(() => api<{ members: Member[] }>("GET", groupPath(group.group_id, "members")), [group.group_id]));
 	const [openId, setOpenId] = useState<string | null>(null);
@@ -179,7 +182,12 @@ export function MembersSection({ group, onChanged }: SectionProps) {
 	}
 
 	async function remove(m: Member) {
-		if (!confirm(`${m.name} をグループから外しますか？（ピンは残り、作成者は「不明ユーザー」になります）`)) return;
+		const ok = await confirm({
+			message: `${m.name} をグループから外しますか？（ピンは残り、作成者は「不明ユーザー」になります）`,
+			confirmLabel: "外す",
+			wait: true,
+		});
+		if (!ok) return;
 		try {
 			await api("DELETE", groupPath(group.group_id, "members", m.user_id));
 			toast(`${m.name} を外しました`);
@@ -243,6 +251,7 @@ export function MembersSection({ group, onChanged }: SectionProps) {
 // ---- タグの管理（作成・名前変更：編集権限、削除：削除権限） ----
 export function TagsSection({ group, onChanged }: SectionProps) {
 	const toast = useToast();
+	const confirm = useConfirm();
 	const tags = useLoad(useCallback(() => api<{ tags: Tag[] }>("GET", groupPath(group.group_id, "tags")), [group.group_id]));
 	const [newName, setNewName] = useState("");
 	const [names, setNames] = useState<Record<string, string>>({});
@@ -312,8 +321,9 @@ export function TagsSection({ group, onChanged }: SectionProps) {
 								<button
 									type="button"
 									className="small danger"
-									onClick={() => {
-										if (!confirm(`タグ「${t.tag_name}」を削除しますか？\n付いているピンからも外れます（ピンは消えません）。`)) return;
+									onClick={async () => {
+										const message = `タグ「${t.tag_name}」を削除しますか？\n付いているピンからも外れます（ピンは消えません）。`;
+										if (!(await confirm({ message, confirmLabel: "削除する" }))) return;
 										run(() => api("DELETE", groupPath(group.group_id, "tags", t.tag_id)), "タグを削除しました");
 									}}
 								>
@@ -386,6 +396,7 @@ export function DeletedPinsSection({ group, onChanged }: SectionProps) {
 // ---- グループを抜ける ----
 export function LeaveSection({ group, onLeft }: { group: Group; onLeft: () => void }) {
 	const toast = useToast();
+	const confirm = useConfirm();
 	const { reloadGroups } = useApp();
 	// 最後の 1 人のときは、解散と同じくグループ名を打ち込ませる確認を出す
 	const [confirmingLast, setConfirmingLast] = useState(false);
@@ -393,7 +404,7 @@ export function LeaveSection({ group, onLeft }: { group: Group; onLeft: () => vo
 	/**
 	 * グループを抜ける。最後の 1 人ならサーバー側で自動で解散されるので、その前にここで確認する
 	 * （本人の判断：自動解散のまま、抜ける前に確認させる）。
-	 * 最後の 1 人なら解散と同じ確認（グループ名を打ち込む：仮決め、#40）、そうでなければ今までどおりのダイアログ。
+	 * 最後の 1 人なら解散と同じ確認（グループ名を打ち込む：仮決め、#40）、そうでなければ確認のダイアログ（決めるボタンは 3 秒押せない）。
 	 * 人数はボタンを押した時点で取り直す（画面を開いたあとに誰かが抜けているかもしれないので）
 	 */
 	async function start() {
@@ -407,7 +418,7 @@ export function LeaveSection({ group, onLeft }: { group: Group; onLeft: () => vo
 		const message = group.me.is_host
 			? `「${group.group_name}」から抜けますか？\nオーナーは、入った順で次の人に引き継がれます。`
 			: `「${group.group_name}」から抜けますか？\n自分のピンは残り、作成者は「不明ユーザー」と表示されます。`;
-		if (!confirm(message)) return;
+		if (!(await confirm({ message, confirmLabel: "抜ける", wait: true }))) return;
 		await leave();
 	}
 
