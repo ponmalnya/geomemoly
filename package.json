@@ -34,6 +34,7 @@
     "wrangler": "^4.169.0"
   },
   "dependencies": {
+    "heic-to": "^1.6.7",
     "hono": "^4.13.23",
     "jose": "^6.2.18",
     "leaflet": "^1.9.4",

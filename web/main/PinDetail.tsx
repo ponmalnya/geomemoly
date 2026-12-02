@@ -106,7 +106,7 @@ export function PinDetail({ group, pinId, reloadKey = 0, onEdit, onDeleted, onGo
 					<input
 						ref={fileRef}
 						type="file"
-						accept="image/jpeg,image/png,image/webp,image/*"
+						accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,image/*"
 						hidden
 						onChange={(e) => {
 							const file = e.target.files?.[0];

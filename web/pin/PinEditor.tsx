@@ -282,7 +282,7 @@ export function PinEditor({ group, tags, pins, start, initialView, reloadTags, o
 							<input
 								ref={fileRef}
 								type="file"
-								accept="image/jpeg,image/png,image/webp,image/*"
+								accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,image/*"
 								hidden
 								onChange={(e) => {
 									onFiles(e.target.files);
