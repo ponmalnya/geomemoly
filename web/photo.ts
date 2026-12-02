@@ -120,7 +120,7 @@ export async function toUploadImage(file: Blob): Promise<Blob> {
 		const jpeg = await heicToJpeg(file);
 		if (!jpeg) throw new Error("この画像は読み込めません（JPEG・PNG・WebP・HEIC を選んでください）");
 		return decodeImage(jpeg).catch(() => {
-			throw new Error("HEIC の写真を読み込めませんでした。JPEG にしてから選んでください");
+			throw new HeicError();
 		});
 	});
 	try {
@@ -167,7 +167,17 @@ async function heicToJpeg(file: Blob): Promise<Blob | null> {
 	try {
 		return await heicTo({ blob: file, type: "image/jpeg", quality: 0.92 });
 	} catch {
-		throw new Error("HEIC の写真を読み込めませんでした。JPEG にしてから選んでください");
+		throw new HeicError();
+	}
+}
+
+/**
+ * HEIC だと分かったのに JPEG にできなかった。画面ではトーストではなく、サムネの枠の中に出す（本人の判断）
+ */
+export class HeicError extends Error {
+	constructor() {
+		super("HEIC の写真を読み込めませんでした。JPEG にしてから選んでください");
+		this.name = "HeicError";
 	}
 }
 

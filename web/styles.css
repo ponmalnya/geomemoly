@@ -777,6 +777,11 @@ button:focus-visible {
 	border-color: var(--accent);
 	background: var(--accent-soft);
 }
+/* HEIC を JPEG にできなかったとき、サムネの枠の中に出す文言 */
+.photo-error {
+	color: var(--danger);
+	margin: 0;
+}
 .dropzone-preview {
 	max-width: 100%;
 	max-height: 180px;
