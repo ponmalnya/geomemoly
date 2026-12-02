@@ -131,7 +131,9 @@ export async function toUploadImage(file: Blob): Promise<Blob> {
 			canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
 			canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
 			for (const quality of [0.85, 0.7, 0.55]) {
-				const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+				const drawn = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+				// iPhone（WebKit）は canvas の JPEG にも EXIF を付けるので、送る前に取り除く（サーバーは EXIF 付きを 400 で弾く）
+				const blob = drawn && (await stripJpegExif(drawn));
 				if (blob && blob.size <= UPLOAD_MAX_BYTES) return blob;
 			}
 			scale *= 0.75; // それでも大きければ縮める
@@ -140,6 +142,43 @@ export async function toUploadImage(file: Blob): Promise<Blob> {
 	} finally {
 		URL.revokeObjectURL(img.src);
 	}
+}
+
+/**
+ * JPEG から EXIF の入った APP1（"Exif\0\0"）を全部取り除いた Blob を返す。なければそのまま返す。
+ * canvas で描き直したあとの JPEG に使う（元の写真の撮影日時・場所は、描き直す前に readExif で読んでいる）。
+ * サーバーの jpegHasExif（src/image.ts）と同じ歩き方をする：画像データ（SOS）の前までのセグメントだけを見る
+ * （本人の判断：EXIF は端末で取り除く。サーバーの「EXIF 付きは弾く」はそのまま）
+ */
+export async function stripJpegExif(jpeg: Blob): Promise<Blob> {
+	const b = new Uint8Array(await jpeg.arrayBuffer());
+	if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return jpeg; // JPEG ではない
+	const keep: Uint8Array[] = [b.subarray(0, 2)];
+	let removed = false;
+	let i = 2;
+	while (i + 4 <= b.length) {
+		if (b[i] !== 0xff) break; // 壊れている。ここから先はそのまま残す
+		const marker = b[i + 1];
+		if (marker === 0xff) {
+			keep.push(b.subarray(i, i + 1)); // 詰め物の 0xFF
+			i++;
+			continue;
+		}
+		if (marker === 0xda || marker === 0xd9) break; // SOS / EOI：ここから先は画像データ
+		if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+			keep.push(b.subarray(i, i + 2)); // 長さのないマーカー
+			i += 2;
+			continue;
+		}
+		const end = i + 2 + ((b[i + 2] << 8) | b[i + 3]);
+		const isExif = marker === 0xe1 && String.fromCharCode(...b.subarray(i + 4, i + 10)) === "Exif\0\0";
+		if (isExif) removed = true;
+		else keep.push(b.subarray(i, end));
+		i = end;
+	}
+	if (!removed) return jpeg;
+	keep.push(b.subarray(i));
+	return new Blob(keep as BlobPart[], { type: "image/jpeg" });
 }
 
 // <img> に読ませる。読めなければ reject（URL はここで片付ける）。読めたら URL は呼んだ側で片付ける
