@@ -45,6 +45,12 @@ export function Guide({ canEdit, narrow, onClose }: { canEdit: boolean; narrow: 
 					</p>
 				</section>
 				<p className="muted small">この説明は、グループ名のメニューの「使い方」からまた見られます。</p>
+				{/* 使っているライブラリのライセンス表示（heic-to は LGPL なので必須。仮決め：Claude、本人から「任せる」） */}
+				<p className="muted small">
+					<a href="/THIRD_PARTY_LICENSES.txt" target="_blank" rel="noopener">
+						使っているソフトウェアのライセンス
+					</a>
+				</p>
 			</div>
 		</Overlay>
 	);
