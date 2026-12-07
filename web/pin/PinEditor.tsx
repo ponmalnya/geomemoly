@@ -210,7 +210,7 @@ export function PinEditor({ group, tags, pins, start, initialView, reloadTags, o
 					await api("DELETE", pinsPath(saved.pin_id, "thumbnail"));
 				}
 			} catch (err) {
-				message += `サムネイルの変更に失敗しました。：${errorMessage(err)}`;
+				message += `。サムネイルの変更に失敗しました：${errorMessage(err)}`;
 			}
 			onSaved(saved, message);
 		} catch (err) {
