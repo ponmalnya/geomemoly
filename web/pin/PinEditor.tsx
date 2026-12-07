@@ -210,7 +210,7 @@ export function PinEditor({ group, tags, pins, start, initialView, reloadTags, o
 					await api("DELETE", pinsPath(saved.pin_id, "thumbnail"));
 				}
 			} catch (err) {
-				message += `。ただしサムネは変えられませんでした：${errorMessage(err)}`;
+				message += `サムネイルの変更に失敗しました。：${errorMessage(err)}`;
 			}
 			onSaved(saved, message);
 		} catch (err) {
@@ -299,7 +299,7 @@ export function PinEditor({ group, tags, pins, start, initialView, reloadTags, o
 								}}
 							/>
 						</div>
-						<span className="muted tiny">保存するのはピンの座標だけ。写真の位置情報は削除してからアップロードします</span>
+						<span className="muted tiny">アップロード後の画像には位置情報は保存されません</span>
 					</div>
 
 					{suggestion?.kind === "gps" && (

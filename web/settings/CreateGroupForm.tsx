@@ -36,7 +36,7 @@ export function CreateGroupForm({ onCreated, autoFocus = false }: { onCreated?: 
 					</button>
 				</span>
 			</label>
-			<p className="muted tiny">作った人がオーナーになります。タグのひな形（旅行・ごはん など）が入ります</p>
+			<p className="muted tiny">作った人がオーナーになります。</p>
 		</form>
 	);
 }
