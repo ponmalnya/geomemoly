@@ -17,8 +17,8 @@ async function pinWithThumb(email: string, g: string, tagIds: string[] = []) {
 		{ ...env, DEV_USER_EMAIL: email, ACCESS_TEAM_DOMAIN: undefined, ACCESS_AUD: undefined },
 	);
 	expect(res.status).toBe(204);
-	const row = await env.DB.prepare("SELECT thumbnail_key FROM pins WHERE pin_id = ?").bind(pin.pin_id).first<{ thumbnail_key: string }>();
-	return { pinId: pin.pin_id, key: row!.thumbnail_key };
+	const row = await env.DB.prepare("SELECT r2_key FROM pin_photos WHERE pin_id = ?").bind(pin.pin_id).first<{ r2_key: string }>();
+	return { pinId: pin.pin_id, key: row!.r2_key };
 }
 
 // 論理削除して、delete_date を「daysAgo 日前」にずらす

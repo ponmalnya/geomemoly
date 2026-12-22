@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { requirePermission } from "../guards";
 import { likePattern, type PinFields, parsePinFields, parseTagIds, SEARCH_MAX } from "../pin-input";
+import { PHOTO_ORDER, photoJson, type PhotoRow } from "../photos";
 import { type AppEnv, PIN_RESTORE_DAYS } from "../types";
 import { thumbnailUrl } from "../thumbnail";
 import { userLabel } from "../user-label";
@@ -21,7 +22,7 @@ import { isCheckViolation, readJson } from "../validate";
  *   - ユーザが削除したピンを戻す        → GET  /pins/deleted、POST /pins/:pinId/restore（削除権限）
  *       PIN_RESTORE_DAYS 日以内のものだけ
  *
- * サムネの登録・配信は ./thumbnails.ts。一覧・詳細では thumbnail_url（なければ null）だけ返す。
+ * 写真の登録・配信は ./photos.ts。一覧では表紙の thumbnail_url（なければ null）だけ、詳細では写真の一覧（photos）も返す。
  */
 export const pins = new Hono<AppEnv>();
 
@@ -36,6 +37,7 @@ type PinRow = {
 	thumbnail_key: string | null;
 };
 type PinDetailRow = PinRow & {
+	cover_photo_id: string | null;
 	description: string | null;
 	user_id: string;
 	user_name: string;
@@ -64,10 +66,11 @@ const tagOf = (t: TagRow) => ({ tag_id: t.tag_id, tag_name: t.tag_name });
 
 // 削除されていないピン 1 件の詳細。なければ null
 async function findPinDetail(db: D1Database, groupId: string, pinId: string) {
-	const [pinRes, tagRes] = await db.batch([
+	const [pinRes, tagRes, photoRes] = await db.batch([
 		db
 			.prepare(
-				`SELECT p.pin_id, p.title, p.latitude, p.longitude, p.visit_date, p.visit_time, p.description, p.create_date, p.thumbnail_key,
+				`SELECT p.pin_id, p.title, p.latitude, p.longitude, p.visit_date, p.visit_time, p.description, p.create_date,
+				        p.cover_photo_id, cp.r2_key AS thumbnail_key,
 				        p.user_id, u.name AS user_name, u.is_deleted_user,
 				        EXISTS (SELECT 1 FROM members m WHERE m.group_id = p.group_id AND m.user_id = p.user_id) AS is_member,
 				        p.update_date, p.updated_by, uu.name AS updater_name, uu.is_deleted_user AS updater_is_deleted_user,
@@ -76,6 +79,7 @@ async function findPinDetail(db: D1Database, groupId: string, pinId: string) {
 				   JOIN users u ON u.user_id = p.user_id
 				   -- updated_by は NULL（未更新）があるので LEFT JOIN。普通の JOIN だと未更新のピンが消える
 				   LEFT JOIN users uu ON uu.user_id = p.updated_by
+				   LEFT JOIN pin_photos cp ON cp.photo_id = p.cover_photo_id
 				  WHERE p.group_id = ? AND p.pin_id = ? AND p.delete_date IS NULL`,
 			)
 			.bind(groupId, pinId),
@@ -84,6 +88,9 @@ async function findPinDetail(db: D1Database, groupId: string, pinId: string) {
 				`SELECT pt.pin_id, t.tag_id, t.tag_name FROM pin_tags pt JOIN tags t ON t.tag_id = pt.tag_id
 				  WHERE pt.pin_id = ? ORDER BY t.create_date, t.tag_name`,
 			)
+			.bind(pinId),
+		db
+			.prepare(`SELECT photo_id, r2_key, taken_at, create_date FROM pin_photos WHERE pin_id = ? ORDER BY ${PHOTO_ORDER}`)
 			.bind(pinId),
 	]);
 	const row = (pinRes.results as PinDetailRow[])[0];
@@ -98,6 +105,8 @@ async function findPinDetail(db: D1Database, groupId: string, pinId: string) {
 		description: row.description,
 		create_date: row.create_date,
 		thumbnail_url: thumbnailUrl(groupId, row.pin_id, row.thumbnail_key),
+		cover_photo_id: row.cover_photo_id,
+		photos: (photoRes.results as PhotoRow[]).map((p) => photoJson(groupId, pinId, p)),
 		created_by: createdBy(row),
 		update_date: row.update_date,
 		updated_by: updatedBy(row),
@@ -155,7 +164,8 @@ pins.get("/", async (c) => {
 	const [pinRes, tagRes] = await db.batch([
 		db
 			.prepare(
-				`SELECT p.pin_id, p.title, p.latitude, p.longitude, p.visit_date, p.visit_time, p.create_date, p.thumbnail_key FROM pins p
+				`SELECT p.pin_id, p.title, p.latitude, p.longitude, p.visit_date, p.visit_time, p.create_date, cp.r2_key AS thumbnail_key
+				   FROM pins p LEFT JOIN pin_photos cp ON cp.photo_id = p.cover_photo_id
 				  WHERE ${where.join(" AND ")}
 				  ORDER BY p.visit_date IS NULL, p.visit_date DESC, p.visit_time IS NULL, p.visit_time DESC, p.create_date DESC`,
 			)
