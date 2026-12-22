@@ -39,8 +39,8 @@ async function setup() {
 }
 
 const keyOf = async (pinId: string) =>
-	(await env.DB.prepare("SELECT thumbnail_key FROM pins WHERE pin_id = ?").bind(pinId).first<{ thumbnail_key: string | null }>())!
-		.thumbnail_key;
+	(await env.DB.prepare("SELECT ph.r2_key FROM pins p LEFT JOIN pin_photos ph ON ph.photo_id = p.cover_photo_id WHERE p.pin_id = ?").bind(pinId).first<{ r2_key: string | null }>())!
+		.r2_key;
 
 const detail = async (email: string, g: string, pinId: string) =>
 	(await api(email, "GET", `/api/groups/${g}/pins/${pinId}`)).json<Pin>();

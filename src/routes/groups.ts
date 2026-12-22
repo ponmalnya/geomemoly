@@ -6,6 +6,7 @@ import type { AppEnv } from "../types";
 import { parseText, readJson } from "../validate";
 import { invites } from "./invites";
 import { members } from "./members";
+import { cover, photos } from "./photos";
 import { pins } from "./pins";
 import { tags } from "./tags";
 import { thumbnails } from "./thumbnails";
@@ -133,5 +134,7 @@ groups.delete("/:groupId", requireHost, async (c) => {
 groups.route("/:groupId", members);
 groups.route("/:groupId/tags", tags);
 groups.route("/:groupId/pins/:pinId/thumbnail", thumbnails);
+groups.route("/:groupId/pins/:pinId/photos", photos);
+groups.route("/:groupId/pins/:pinId/cover", cover);
 groups.route("/:groupId/pins", pins);
 groups.route("/:groupId/invites", invites);
